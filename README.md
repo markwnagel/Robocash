@@ -363,7 +363,7 @@ approximated from daily bars or an AI layer the backtest does not simulate: a hi
 sufficient.
 
 <!-- trials:start -->
-_Generated from 123 logged runs (latest 2026-11-06 22:39 UTC) by `scripts/trials_report.py --write-readme`. Window 2023-09-11 to 2026-09-11, universe `pit`, N = 110 trials._
+_Generated from 124 logged runs (latest 2026-11-15 07:42 UTC) by `scripts/trials_report.py --write-readme`. Window 2023-09-11 to 2026-09-11, universe `pit`, N = 111 trials._
 
 | Variant | Deflated Sharpe | Return | Max DD | Sharpe | Runs |
 |---|---|---|---|---|---|
@@ -387,9 +387,9 @@ _Generated from 123 logged runs (latest 2026-11-06 22:39 UTC) by `scripts/trials
 | portfolio.target-positions 15 | 0.59 | +50% | -20.9% | 0.69 | 1 |
 | portfolio.max-position-pct 0.15, portfolio.risk-per-trade-pct 0.0125, portfolio.trim-above-pct 0.2, portfolio.trim-to-pct 0.15 | 0.59 | +45% | -19.5% | 0.69 | 1 |
 | risk.max-drawdown-pct 0.99 | 0.58 | +43% | -29.2% | 0.67 | 1 |
-| portfolio.target-positions 15, regime.off-liquidate True | 0.57 | +44% | -16.6% | 0.65 | 1 |
+| portfolio.target-positions 15, regime.off-liquidate True | 0.56 | +44% | -16.6% | 0.65 | 1 |
 | exits.signal-decay-rank 80 | 0.54 | +39% | -18.3% | 0.61 | 1 |
-| exits.max-hold-days 252, exits.min-hold-days 63, exits.signal-decay-rank 100, exits.stop-atr-multiple 10.0, exits.take-profit-r-multiple 0.0, portfolio.max-position-pct 0.06, portfolio.max-positions 30, portfolio.sizing notional, portfolio.target-positions 25, portfolio.vol-weighting False, signals.max-atr-pct 0.15, signals.momentum-lookback-days 252, signals.weights {'momentum': 1.0, 'short': 0.0, 'low_vol': 0.0} | 0.54 | +52% | -31.4% | 0.61 | 1 |
+| exits.max-hold-days 252, exits.min-hold-days 63, exits.signal-decay-rank 100, exits.stop-atr-multiple 10.0, exits.take-profit-r-multiple 0.0, portfolio.max-position-pct 0.06, portfolio.max-positions 30, portfolio.sizing notional, portfolio.target-positions 25, portfolio.vol-weighting False, signals.max-atr-pct 0.15, signals.momentum-lookback-days 252, signals.weights {'momentum': 1.0, 'short': 0.0, 'low_vol': 0.0} | 0.53 | +52% | -31.4% | 0.61 | 1 |
 | signals.weights {'momentum': 0.6, 'short': 0.1, 'low_vol': 0.3} | 0.42 | +17% | -15.5% | 0.45 | 1 |
 | signals.weights {'momentum': 0.6, 'short': 0.15, 'low_vol': 0.25} | 0.32 | +11% | -19.3% | 0.29 | 1 |
 <!-- trials:end -->
