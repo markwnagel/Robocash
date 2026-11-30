@@ -47,6 +47,8 @@ from desk.state import account_change, load_state, save_state, write_brief
 log = logging.getLogger("desk")
 ET = ZoneInfo("America/New_York")
 NO_STOP = "has NO protective stop"          # telemetry and the monitor count notes containing this
+UNUSABLE_BRIEF = ("(the analyst returned no usable brief text today - its verdicts were applied; "
+                  "see the data concerns and verdict notes above)")
 
 
 def now_et() -> datetime:
@@ -185,7 +187,10 @@ def main() -> None:
     notes.sort(key=lambda n: not n.startswith("MANUAL ACTION"))
     brief = render_brief(mode, today, acct, decision, st, exits, entries, notes, headline, cfg, adds,
                          target=plan["target_positions"])
-    if plan["analyst_out"] and plan["analyst_out"].get("brief"):
+    if plan["analyst_out"] and plan["analyst_out"].get("brief_unusable"):
+        # Said, not printed: on 2026-11-27 the section read "placeholder" (monitor F-72). The verdicts still applied.
+        brief += "\n\nANALYST\n" + UNUSABLE_BRIEF
+    elif plan["analyst_out"] and plan["analyst_out"].get("brief"):
         brief += "\n\nANALYST\n" + plan["analyst_out"]["brief"]
     publish(brief, today, cfg, args.dry_run)
     count = lambda text: sum(text in n for n in notes)  # noqa: E731
