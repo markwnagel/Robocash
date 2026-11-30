@@ -146,7 +146,7 @@ def role_signals(events: list) -> dict:
             # listed here, so the monitor could not see the fix it was verifying (R-38); brief_regime_mismatch (F-37)
             # was missing the same way until 2026-10-20.
             "contract": {k: sum(x.get(k) or 0 for x in o)
-                         for k in ("brief_over_limit", "brief_regime_mismatch", "brief_no_trade_mismatch",
+                         for k in ("brief_over_limit", "brief_regime_mismatch", "brief_no_trade_mismatch", "brief_unusable",
                                    "severity_out_of_range", "fell_back", "trimmed_for_length",
                                    "high_severity", "crowded_unsupported", "web_only_capped", "web_undated_capped", "web_citations",
                                    "web_citations_dated", "web_searched_uncited", "flagged", "empty_reply")
@@ -231,12 +231,24 @@ def brief_signatures(briefs: dict, baseline_briefs: dict, limit: int = 40) -> li
     return rows[:limit]
 
 
-def baseline_view(baseline_events: list, incident_days: set) -> dict:
-    kept = [e for e in baseline_events if _ts(e).astimezone().date().isoformat() not in incident_days]
-    days = {_ts(e).astimezone().date() for e in kept}
-    runs = sum(1 for e in kept if e.get("event") == "run_start")
-    return {"events": kept, "windows": len(days), "runs": runs,
-            "excluded_incident_days": sorted(incident_days)}
+def baseline_view(baseline_events: list, incident_days: set, start=None, days: int = 7, max_days: int | None = None,
+                  min_runs: int = 0) -> dict:
+    """The trailing baseline, incident days excluded. With `start`, `max_days` and `min_runs`, a baseline that keeps
+    fewer than min_runs runs reaches back further in 7-day steps, up to max_days: on 2026-11-27 the 7-day window
+    kept 1 day and 1 run after 22 incident days were excluded, so every deviation check was blind (monitor F-73,
+    R-79); 21 days kept 23 runs. Without them, every event given is the window (the old behaviour)."""
+    def view(span):
+        cut = start - timedelta(days=span) if start is not None and span else None
+        kept = [e for e in baseline_events if _ts(e).astimezone().date().isoformat() not in incident_days
+                and (cut is None or _ts(e) >= cut)]
+        return kept, sum(1 for e in kept if e.get("event") == "run_start")
+    span = days if (start is not None and max_days) else None
+    kept, runs = view(span)
+    while span is not None and runs < min_runs and span < max_days:
+        span = min(span + 7, max_days)
+        kept, runs = view(span)
+    return {"events": kept, "windows": len({_ts(e).astimezone().date() for e in kept}), "runs": runs,
+            "days": span, "excluded_incident_days": sorted(incident_days)}
 
 
 def compare_roles(window: dict, base: dict) -> dict:
@@ -310,11 +322,23 @@ def spend_alarms(spent: float, budget: float | None, today: date) -> list:
                        "role fails and the desk stops buying until the month resets."}]
 
 
-def stale_checkout_alarms(events: list | None) -> list:
+DOC_PATH = re.compile(r"(\.md$|^docs/)")
+
+
+def docs_only(paths: list | None) -> bool:
+    """True when every path is documentation (*.md, docs/), so nothing the desk executes differs. False for an
+    empty or unknown list: a run behind main whose missing paths were not recorded is not assumed harmless."""
+    return bool(paths) and all(DOC_PATH.search(str(p)) for p in paths)
+
+
+def stale_checkout_alarms(events: list | None, notes: list | None = None) -> list:
     """A desk run that traded code other than main as last fetched. It was a brief note only, and on 2026-11-09 the
     desk traded from main 3 commits behind origin/main (audit 2026-11-14, monitor F-62): the replay assumes the
     rules on main. SEV1 when the checkout is not main at all (the wrong code entirely - GitHub Desktop has switched
-    it before), SEV2 when it is main but behind (a merge not yet pulled). One alarm per day."""
+    it before), SEV2 when it is main but behind (a merge not yet pulled). One alarm per day.
+    On main and behind only by docs-only commits it is not an alarm: on 2026-11-30 a README commit raised the same
+    SEV2, and its parity claim, as a trading-logic commit would (monitor F-74, R-80). That case is appended to
+    `notes` instead, when given; the desk's own brief warning still asks for the pull."""
     out, seen = [], set()
     for e in events or []:
         if e.get("event") != "run_start" or e.get("job") != "desk" or not e.get("branch"):
@@ -326,13 +350,21 @@ def stale_checkout_alarms(events: list | None) -> list:
         on_main = branch == "main"
         where = (f"main, {behind} commit{'s' if behind != 1 else ''} behind origin/main" if on_main
                  else ("a detached commit" if branch == "HEAD" else f"branch '{branch}'") + ", not main")
+        missing = ((f" Missing: {'; '.join(e['missing_commits'])}." if e.get("missing_commits") else "")
+                   + (f" Touching: {', '.join(e['missing_paths'])}." if e.get("missing_paths") else ""))
+        if on_main and docs_only(e.get("missing_paths")):
+            if notes is not None:
+                notes.append({"key": f"desk-stale-docs-{day}", "severity": "SEV4",
+                              "title": f"Desk traded from {where} (documentation only)",
+                              "detail": f"run {e.get('run_id')} at {e['ts']} ran code {e.get('code')} from {where}. "
+                                        "Only documentation was missing, so the code that traded matches main." + missing
+                                        + " Pull before the next 13:40 run: git checkout main && git pull --ff-only."})
+            continue
         out.append({"key": f"desk-stale-code-{day}", "severity": "SEV2" if on_main else "SEV1",
                     "title": f"Desk traded from {where}",
                     "detail": f"run {e.get('run_id')} at {e['ts']} ran code {e.get('code')} from {where}. Merged changes "
                               f"were not in the code that traded, and the parity replay assumes they were."
-                              + (f" Missing: {'; '.join(e['missing_commits'])}." if e.get("missing_commits") else "")
-                              + (f" Touching: {', '.join(e['missing_paths'])}." if e.get("missing_paths") else "")
-                              + " Fix: git checkout main && git pull --ff-only before the next 13:40 run."})
+                              + missing + " Fix: git checkout main && git pull --ff-only before the next 13:40 run."})
     return out
 
 
@@ -420,7 +452,9 @@ def render_config(mcfg: dict, report_to: str, root: str) -> str:
         },
         "report_cadence": "weekdays, immediately before the 14:00 local daily report",
         "report_window": "since the previous monitor run (normally 24h; up to 7 days after a gap)",
-        "baseline_window": f"trailing {mcfg.get('baseline_days', 7)} days before the window, incident days excluded",
+        "baseline_window": (f"trailing {mcfg.get('baseline_days', 7)} days before the window, incident days excluded; "
+                            f"up to {mcfg.get('baseline_max_days', mcfg.get('baseline_days', 7))} days while fewer than "
+                            f"{mcfg.get('baseline_min_runs', 0)} runs remain"),
         "report_destination": f"{root}/state/monitor/reports/<date>.md; summary in the daily email",
         "state_store": f"{root}/state/monitor/state.json",
         "escalation": f"SEV1 only: immediate email to {report_to}",

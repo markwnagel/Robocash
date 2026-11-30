@@ -393,6 +393,9 @@ def review(payload: dict, cfg: dict) -> dict | None:
         return None
     out.setdefault("brief", "")
     out.setdefault("data_concerns", [])
+    out["brief_unusable"] = brief_unusable(out["brief"])
+    if out["brief_unusable"]:
+        log.warning("analyst brief unusable: %r", str(out["brief"])[:80])
     out["regime_mismatch"] = brief_regime_mismatch(out["brief"], (payload.get("regime") or {}).get("label"))
     if out["regime_mismatch"]:
         log.warning(out["regime_mismatch"])
@@ -408,8 +411,18 @@ def review(payload: dict, cfg: dict) -> dict | None:
                            data_concerns=len(out["data_concerns"]), brief_words=len(out["brief"].split()),
                            brief_over_limit=len(out["brief"].split()) > 150,
                            brief_regime_mismatch=bool(out["regime_mismatch"]),
-                           brief_no_trade_mismatch=bool(out["no_trade_mismatch"]))
+                           brief_no_trade_mismatch=bool(out["no_trade_mismatch"]),
+                           brief_unusable=out["brief_unusable"])
     return out
+
+
+def brief_unusable(brief: str) -> bool:
+    """True when the analyst's brief is not a brief. On 2026-11-27 the reply was schema-valid with full verdicts but
+    the brief was the literal word "placeholder", and run_daily printed it as the ANALYST section (monitor F-72,
+    R-78) - the auditor's 2026-10-17 failure mode (audit.usable_audit). A real brief covers limits, regime and
+    drawdown, so it is never a handful of words."""
+    text = str(brief or "").strip()
+    return len(text.split()) < 15 or "placeholder" in text.lower()
 
 
 def brief_regime_mismatch(brief: str, label: str | None) -> str | None:

@@ -387,6 +387,8 @@ monitor:                       # agent reliability monitor (monitor.py): runs we
     - "R-73: partly done 2026-11-23 (PR #63) - run_start records the missing commits and paths when the checkout is behind origin/main, and the stale-code alarm names them. Syncing the checkout before the 13:40 run would change the launchd job, which the owner keeps off-limits."
   window_hours: 24             # first run only; afterwards the window is "since the previous monitor run"
   baseline_days: 7
+  baseline_max_days: 28        # a baseline thinned by incident days reaches back in 7-day steps up to this (monitor F-73, R-79)
+  baseline_min_runs: 10        # ...while fewer runs than this remain (11-27: 7 days kept 1 run, 21 days kept 23)
   agents:                      # SLOs are set only where a real contract exists; the rest is baseline-only
     - name: desk-job
       purpose: Daily trading pipeline (run_daily.py) - sync with the broker, risk governor, rank, fact-check, AI review, place orders and protective stops, write the brief.

@@ -28,7 +28,8 @@ from desk import parity
 from desk.monitor import (coverage_alarms, MONITOR_SCHEMA, baseline_view, brief_signatures, build_system_prompt, compare_roles,
                           expected_runs, fallback_report, hard_alarms, job_signals, log_signatures, match_runs,
                           render_config, role_signals, schedule_slots, summary_for_email,
-                          commits_since, feed_signals, model_review_due, month_spend, spend_alarms)
+                          commits_since, feed_signals, model_review_due, month_spend, spend_alarms,
+                          stale_checkout_alarms)
 from desk.notify import send_email
 from desk.report import diff_fingerprint, fingerprint, load_json
 from desk.state import STATE_DIR, atomic_write_text
@@ -50,7 +51,8 @@ or model outputs. Carry out your procedure and write this run's report in your r
 markdown in report_markdown. Keep the IDs of open findings you still see; number new findings from
 run.next_finding_id and new recommendations from run.next_recommendation_id. Give each finding one stable
 `signature` for its underlying problem. hard_alarms were raised by code: report each as a SEV1 finding unless the
-data shows it is wrong, and then say why. Set escalate true only when there is a SEV1 finding.
+data shows it is wrong, and then say why. checkout_notes are desk runs behind main by documentation only: mention
+them, SEV4 at most. Set escalate true only when there is a SEV1 finding.
 `parity` replays the backtest over the live period (desk/parity.py): report the live-vs-backtest gap and its causes
 in a "Live vs backtest" section - the analyst, red team and fills are not simulated, so some gap is expected; flag
 causes that look like a mismatch between the code and what was tested. api_spend_month_to_date is the API spend.
@@ -165,10 +167,13 @@ def main() -> None:
     own = telemetry._run["id"]
     window = [e for e in telemetry.load_events(start.astimezone(timezone.utc), now.astimezone(timezone.utc))
               if e.get("run_id") != own]
-    history = telemetry.load_events((start - timedelta(days=bdays)).astimezone(timezone.utc),
+    # A baseline thinned by incident days reaches back up to baseline_max_days (monitor F-73, R-79).
+    bmax = max(bdays, int(mcfg.get("baseline_max_days", bdays)))
+    history = telemetry.load_events((start - timedelta(days=bmax)).astimezone(timezone.utc),
                                     start.astimezone(timezone.utc))
     incident_days = set(mstate.get("incident_days", []))
-    base = baseline_view(history, incident_days)
+    base = baseline_view(history, incident_days, start=start, days=bdays, max_days=bmax,
+                         min_runs=int(mcfg.get("baseline_min_runs", 0)))
 
     # Slots before telemetry began are unobservable, not missed: without this the first run after the
     # rollout reports every earlier desk run as a SEV1 "did not run".
@@ -207,6 +212,8 @@ def main() -> None:
 
     jobs = job_signals(window, now)
     alarms = hard_alarms(runs, jobs, tdays, window)
+    checkout_notes: list = []
+    stale_checkout_alarms(window, checkout_notes)
     alarms += coverage_alarms(runs, tdays)
     month_start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
     spent = month_spend(telemetry.load_events(month_start.astimezone(timezone.utc), now.astimezone(timezone.utc)))
@@ -259,6 +266,7 @@ def main() -> None:
                 " (telemetry began inside this window; earlier scheduled runs cannot be checked)"
                 if observable_from > start else ""),
             "window_events": len(window), "baseline_windows_days": base["windows"], "baseline_runs": base["runs"],
+            "baseline_lookback_days": base["days"],
             "baseline_excluded_incident_days": base["excluded_incident_days"],
             "trading_calendar": "available" if tdays is not None else "unavailable (weekdays assumed)",
             "schedules": {k: ("found" if v else "missing") for k, v in schedules.items()},
@@ -282,6 +290,8 @@ def main() -> None:
         "changes": changes,
         "commits": commits_since(root, start), "code_version": telemetry.code_version(),
         "hard_alarms": alarms,
+        # Behind main by documentation only: recorded, not alarmed (monitor F-74, R-80).
+        "checkout_notes": checkout_notes,
         "api_spend_month_to_date": {"usd": spent, "budget_usd": budget or None},
         "parity": par,
         "release": cfg.get("release"),
