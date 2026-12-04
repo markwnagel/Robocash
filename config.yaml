@@ -235,6 +235,12 @@ facts:
   offering_block: false              # true: an S-1 / 8-K 3.02 in the last 90 days hard-blocks a candidate. false: the
                                      # filing stays on the fact sheet and the analyst decides (REMOVE); the shadow
                                      # book measures those vetoes (analyst_remove)
+  merger_block: true                 # a target-side merger filing (PREM/DEFM14A, 14C, SC 14D9) in the last
+  merger_block_days: 365             # merger_block_days hard-blocks a candidate (desk/edgar.merger_filings). Added
+                                     # 2026-12-03 after BRZE: blocked on an acquisition headline 11-23, bought 12-01
+                                     # at rank 2 once the headline aged out of the 7-day news window, a pending cash
+                                     # deal (DEFM14A 11-30). Live-only, like the headline blocks: the backtest has no
+                                     # merger history, so a blocked name shows in parity as a backtest-only entry.
   iv_over_rv_reduce_at: 1.5          # ATM implied vol / 20d realized vol above this -> half size
   social_z_exclude_at: 3.0           # StockTwits message-rate z-score above this -> block (crowding/pump guard)
   social_enabled: false              # OFF: the z-score needs ~15 sessions of its own history, and an inert

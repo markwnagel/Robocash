@@ -135,6 +135,11 @@ def analyst_rules(cfg: dict) -> dict:
                                  "at-the-market share program, which sells without a filing per sale - dilution risk, not "
                                  "proof of an offering. Large issuers also sell notes this way (424B2 is usually debt), so "
                                  "check the issuer before calling it dilution"),
+        "merger_filings": ("merger proxies (PREM14A/DEFM14A, 14C) and SC 14D9 responses filed in the last year: the "
+                           "company has agreed to be acquired or is the subject of a tender offer - unless the filing "
+                           "shows it is the acquirer seeking a vote to issue stock. A pending deal pins the price near the "
+                           "offer, so very low implied and realized vol is expected, not a data error, and the upside is "
+                           "capped: that is the 'pending acquisition' REMOVE"),
         "options": ("atm_iv and put_skew are for option_expiry, the listed expiry nearest 35 days out; options_note "
                     "says why they are missing"),
         "position_cap": (f"max_position_pct ({float(cfg['portfolio']['max_position_pct']):.0%}) caps a position when it "
