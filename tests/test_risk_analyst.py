@@ -165,6 +165,14 @@ def test_the_analyst_is_told_it_never_executes_trades():
     assert "manual action" not in ANALYST_SYSTEM          # a held REDUCE is not a request for the owner to trade
 
 
+def test_the_analyst_is_told_hard_filters_screen_candidates_only():
+    # 2026-12-04 brief: BRZE "cleared the same merger filter that caught VRNS" - it was bought before the filter (F-76).
+    from desk.analyst import ANALYST_SYSTEM
+    text = " ".join(ANALYST_SYSTEM.split())
+    assert "hard filters screen candidates on their entry day only" in text
+    assert "not a filter inconsistency" in text
+
+
 def test_an_uncited_bear_case_cannot_carry_a_veto_level_severity(monkeypatch):
     # ASST was scored "dilution 0.7" on 2026-09-24 with no offering or shelf filing in its fact sheet.
     from desk import analyst
