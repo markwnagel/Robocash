@@ -263,7 +263,23 @@ def _outcome(row: dict) -> str:
     return f"Held {d} day{'' if d == 1 else 's'}, {verb} ${abs(float(row.get('pnl') or 0)):,.2f}."
 
 
-def fallback_summary(kind: str, row: dict) -> str:
+def size_cut(thesis: str, reduce_factor: float = 1.0) -> str | None:
+    """Why a buy was smaller than a full position, in plain words, or None when it was not. Read off the entry's
+    labels. An analyst REDUCE shrinks the buy only when analyst.reduce_factor < 1; it has been 1.0 since 2026-10-17,
+    and the 12-02 email still told the owner BRZE was bought smaller "because our review flagged some concerns"
+    when it was a full slot."""
+    t = thesis or ""
+    m = re.search(r"cash-limited: (\d+) of (\d+) shares", t)
+    if m:
+        return f"we only had the cash for {m.group(1)} of the {m.group(2)} shares we wanted"
+    if "half size" in t:
+        return "we bought half the usual amount because option prices pointed to unusually large price swings"
+    if reduce_factor < 1 and re.search(r"analyst REDUCE", t):
+        return "our reviewer flagged concerns, so we bought less than usual"
+    return None
+
+
+def fallback_summary(kind: str, row: dict, reduce_factor: float = 1.0) -> str:
     """Plain sentences built only from structured fields. Used when the paraphrase call is unavailable,
     so the email never ships a trade with no explanation under it."""
     if kind == "sold":
@@ -277,8 +293,8 @@ def fallback_summary(kind: str, row: dict) -> str:
         lead += f", after gaining {b['mom']}% over {b['mom_months']} months"
         if b["mom20"] is not None:
             lead += f" and {b['mom20']}% in the past month"
-    tail = (" Our reviewer cut the normal position size, so we took a smaller stake."
-            if b["verdict"] == "REDUCE" else "")
+    cut = size_cut(row.get("thesis", ""), reduce_factor)
+    tail = f" We bought a smaller stake than usual: {cut}." if cut else ""
     return f"{lead}.{tail}"
 
 
@@ -289,8 +305,9 @@ past 45 words is cut off mid-word before the reader sees it, so count as you wri
 
 - Open by naming the ticker symbol.
 - A SALE: say why we sold, then how many days we held it and the dollar gain or loss.
-- A PURCHASE: say why this name won a slot (its rank, how much it has risen), then any decision to buy
-  less than usual.
+- A PURCHASE: say why this name won a slot (its rank, how much it has risen). Say we bought less than usual
+  only when `bought_less_than_usual` gives a reason, and give that reason; when it is null the position is a full
+  one, whatever the reviewer's verdict or note says - a reviewer concern alone does not change the size.
 - No jargon: never write volatility, implied vol, IV, RV, ATR, basis points, momentum, severity, catalyst,
   beta, tail, or ticker-speak. Say "swings in price", "how fast it has been rising", "our automatic sell
   price" instead.
@@ -359,7 +376,8 @@ def salvage_summaries(text: str) -> list:
 def plain_summaries(moves: list, cfg: dict) -> dict:
     """{'sold:HUM': 'plain sentences'} for each move. Claude paraphrases the analyst's wording; any failure
     falls back to the structured template, so a move is never left unexplained."""
-    out = {f"{m['kind']}:{m['symbol']}": fallback_summary(m["kind"], m) for m in moves}
+    rf = float((cfg.get("analyst") or {}).get("reduce_factor", 1.0))
+    out = {f"{m['kind']}:{m['symbol']}": fallback_summary(m["kind"], m, rf) for m in moves}
     model = (cfg.get("report") or {}).get("summary_model") or ""
     if not moves or not model:
         return out
@@ -374,7 +392,8 @@ def plain_summaries(moves: list, cfg: dict) -> dict:
                         profit_dollars=round(float(m.get("pnl") or 0), 2),
                         why_sold=str(m.get("exit_reason", ""))[:700])
         else:
-            item.update(bought_at=m.get("entry_price"), automatic_sell_price=m.get("stop"))
+            item.update(bought_at=m.get("entry_price"), automatic_sell_price=m.get("stop"),
+                        bought_less_than_usual=size_cut(m.get("thesis", ""), rf))
         payload.append(item)
     import time
 
