@@ -22,8 +22,8 @@ from alpaca.data.historical.option import OptionHistoricalDataClient
 from alpaca.data.requests import NewsRequest, OptionChainRequest
 
 from . import telemetry
-from .edgar import (SHELF_ROWS, Edgar, last_results, offering_filings, recent_8k_items, shelf_filings, shelf_tally,
-                    standing_shelf)
+from .edgar import (SHELF_ROWS, Edgar, last_results, merger_filings, offering_filings, recent_8k_items, shelf_filings,
+                    shelf_tally, standing_shelf)
 from .state import atomic_write_text
 
 log = logging.getLogger("desk.facts")
@@ -58,6 +58,8 @@ def candidate_blockers(f: dict, fcfg: dict) -> list:
         reasons.append("headline: offering")
     if f.get("cls_acquisition_target"):
         reasons.append("headline: acquisition target")
+    if f.get("merger_filings") and fcfg.get("merger_block", True):
+        reasons.append("pending merger: " + "; ".join(f["merger_filings"][:2]))
     z = f.get("social_z")
     if z is not None and z >= fcfg["social_z_exclude_at"]:
         reasons.append(f"social volume spike z={z:.1f}")
@@ -512,7 +514,8 @@ class FactBuilder:
                "insider_net_buy_30d": None,
                "insider_net_buy_90d": None, "insider_transactions_90d": None, "insider_excluded_n": 0,
                "insider_note": None, "recent_8k_items": [], "shelf_registration": None,
-               "prospectus_supplements_12m": [], "prospectus_supplements_12m_n": 0, "last_results_8k": None}
+               "prospectus_supplements_12m": [], "prospectus_supplements_12m_n": 0, "last_results_8k": None,
+               "merger_filings": []}
         if not self.edgar:
             return out
         try:
@@ -528,7 +531,8 @@ class FactBuilder:
             out["recent_8k_items"] = recent_8k_items([f for f in filings if f["date"] >= self.today - timedelta(days=30)])[:6]
             # The same submissions file, read further back (no extra request: it is cached for 12 hours).
             long = self.edgar.filings(cik, self.today - timedelta(days=3 * 365))
-            out.update(standing_shelf(long, self.today), last_results_8k=last_results(long))
+            out.update(standing_shelf(long, self.today), last_results_8k=last_results(long),
+                       merger_filings=merger_filings(long, self.today, int(self.fcfg.get("merger_block_days", 365))))
             if any(f["form"] in FOREIGN_ISSUER_FORMS for f in filings):
                 # A foreign private issuer's insiders are exempt from Section 16: stray Form 4 rows (UMC's were
                 # priced in TWD) are not a signal, and "unavailable" read as a data failure every day.

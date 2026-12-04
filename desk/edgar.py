@@ -173,6 +173,23 @@ def shelf_tally(filings: list) -> dict:
     return out
 
 
+# Filed by a company that has agreed to be acquired: a merger proxy for its shareholders' vote (14A) or information
+# statement (14C), or its response to a tender offer (14D-9). EDGAR began spelling schedules out ("SCHEDULE 13G") in
+# 2026, so both spellings. SC TO-T is the bidder's form - VTRS filed one as an acquirer - so it is not here.
+MERGER_TARGET_FORMS = {"PREM14A", "DEFM14A", "PREM14C", "DEFM14C", "SC 14D9", "SC 14D9/A", "SCHEDULE 14D9",
+                       "SCHEDULE 14D9/A"}
+
+
+def merger_filings(filings: list, today: date, days: int = 365) -> list:
+    """Newest first: target-side merger filings in the last `days`. A pending cash deal pins the price near the offer
+    and caps the upside, and the acquisition headline ages out of the 7-day news window long before the deal
+    closes: BRZE (8-K 1.01 on 2026-10-20, DEFM14A 2026-11-30) was blocked as an acquisition target on 11-23 and
+    bought on 12-01 at rank 2, its 12-month momentum carrying the deal premium and its volatility 5%."""
+    hits = sorted((f for f in filings if f["form"] in MERGER_TARGET_FORMS and 0 <= (today - f["date"]).days <= days),
+                  key=lambda f: f["date"], reverse=True)
+    return [f"{f['form']} {f['date'].isoformat()}" for f in hits[:5]]
+
+
 REGISTRATION_FORMS = {"S-3", "S-3/A", "S-3ASR", "F-3", "F-3ASR"}
 SUPPLEMENT_FORMS = {"424B2", "424B3", "424B5", "424B7"}
 
