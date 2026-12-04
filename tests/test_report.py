@@ -117,9 +117,13 @@ def test_fallback_summary_explains_every_exit_reason_in_plain_words():
 
 
 def test_fallback_summary_reads_the_rank_and_size_decision_off_a_buy():
-    s = fallback_summary("bought", {"thesis": "rank 4, 6m mom 214%, 20d 21% | analyst REDUCE: blah"})
+    s = fallback_summary("bought", {"thesis": "rank 4, 6m mom 214%, 20d 21% | analyst REDUCE: blah"}, 0.75)
     assert "ranked 4 out of the ~800" in s and "214% over 6 months" in s and "21% in the past month" in s
-    assert "smaller stake" in s                       # REDUCE has to reach the reader, not just the log
+    assert "smaller stake" in s                       # a REDUCE that shrank the buy reaches the reader
+    # reduce_factor 1.0 (since 2026-10-17): the REDUCE was recorded, the buy was full size (BRZE, 2026-12-02)
+    assert "smaller stake" not in fallback_summary("bought", {"thesis": "rank 4, 6m mom 214%, 20d 21% | analyst REDUCE: blah"})
+    s = fallback_summary("bought", {"thesis": "rank 5, 12m mom 77%, 20d 29% | cash-limited: 2 of 151 shares"})
+    assert "smaller stake than usual: we only had the cash for 2 of the 151 shares" in s
     assert "smaller stake" not in fallback_summary("bought", {"thesis": "rank 4, 6m mom 214%, 20d 21%"})
     assert fallback_summary("bought", {"thesis": ""})  # a thesis-less adopted position still says something
 
