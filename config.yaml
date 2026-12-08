@@ -210,6 +210,17 @@ regime:
   spy_ma_days: 200
   vix_risk_off: 30
   risk_off_scale: 0.5        # multiplier on target_positions when SPY < MA or VIX high
+  off_band_pct: 0            # hysteresis on the SPY/MA half (desk/regime.trend_off): off only below MA x (1 - this),
+                             # back on at the MA. 0 = a plain crossing. Audit 2026-12-05 proposal.
+                             # 2026-12-08 point-in-time at $100k (scripts/check_regime_band.py), 4 quarterly starts:
+                             #   2018-26 band 0.02: 6m excess vs SPY -0.6 vs -2.1pt (better 3/4), p10 no worse 4/4,
+                             #           max DD -26.6% vs -34.8%; 0.03 better 2/4 with DD -41.7%; 0.05 4/4, DD -37.7%
+                             #   2023-26 0.02: +8.1 vs +7.5pt but better 1/4, p10 no worse 1/4, DD -22.6% vs -20.9%;
+                             #           0.03 and 0.05 the same or worse (1/4, p10 0/4)
+                             # 12 monthly starts: 0.02 better 6/12 (2018-26) and 3/12 (2023-26). Fails the bar in
+                             # 2023-26 at every width, and the widths disagree in 2018-26 (0.02 good, 0.03 bad):
+                             # path noise, not a mechanism. OFF. Live, 0.02 would have kept 12-04/12-07 risk-on
+                             # (SPY 728/721 vs a 720 line) and changed nothing in November.
   ladder: false              # true: three states. strong = SPY >= MA x (1 + strong_spy_above_ma_pct) and
                              # VIX < strong_vix_below -> concentrate; neutral = as configured above;
                              # off = SPY < MA or VIX high -> risk_off_scale (or flat, see off_liquidate)

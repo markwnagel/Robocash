@@ -67,11 +67,27 @@ def vix_series(cache_dir: Path) -> pd.Series | None:
     return None
 
 
+def trend_off(spy_close: pd.Series, ma: pd.Series, band: float = 0.0) -> pd.Series:
+    """The SPY-trend half of risk-off. band 0: off whenever SPY closes under its MA. band > 0 adds hysteresis
+    (regime.off_band_pct, audit 2026-12-05): go off only below MA x (1 - band), come back only at or above the MA,
+    and in between keep yesterday's state - SPY crossed its MA three times in seven sessions in Nov-Dec 2026 and
+    each crossing flipped entries on or off. Uses only closes up to each date."""
+    below = (spy_close < ma).to_numpy()
+    if band <= 0:
+        return pd.Series(below, index=spy_close.index)
+    deep = (spy_close < ma * (1 - band)).to_numpy()
+    out, prev = [], False
+    for d, b in zip(deep, below):
+        prev = bool(d or (prev and b))
+        out.append(prev)
+    return pd.Series(out, index=spy_close.index)
+
+
 def regime_state_series(spy_close: pd.Series, vix: pd.Series | None, rcfg: dict) -> pd.Series:
     """'off' | 'neutral' | 'strong' per date, using only information available at each date.
     'strong' exists only when the ladder is enabled: SPY comfortably above its MA with VIX subdued."""
     ma = spy_close.rolling(rcfg["spy_ma_days"]).mean()
-    off = spy_close < ma
+    off = trend_off(spy_close, ma, float(rcfg.get("off_band_pct") or 0))
     v = vix.reindex(spy_close.index, method="ffill") if vix is not None else None
     if v is not None:
         off = off | (v > rcfg["vix_risk_off"])

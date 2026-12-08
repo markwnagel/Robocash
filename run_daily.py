@@ -334,7 +334,10 @@ def decide(args, cfg, today, st, acct, live, decision, broker, trading, data, ke
             day_pcfg["max_position_pct"] = rp["max_position_pct"]
             regime_status, regime_label = state, reg["label"]
             vix_txt = f"{reg['vix']:.1f}" if reg["vix"] is not None else "unavailable"
-            notes.append(f"regime {reg['label']}: SPY {reg['spy']:.0f} vs {reg['spy_ma'] or 0:.0f} MA, VIX {vix_txt}; "
+            band = float(cfg["regime"].get("off_band_pct") or 0)
+            band_txt = (f" (band {band:.0%}: off below {reg['spy_ma'] * (1 - band):.0f}, back on at the MA)"
+                        if band > 0 and reg["spy_ma"] else "")
+            notes.append(f"regime {reg['label']}: SPY {reg['spy']:.0f} vs {reg['spy_ma'] or 0:.0f} MA{band_txt}, VIX {vix_txt}; "
                          f"target positions {target_positions}, position cap {day_pcfg['max_position_pct']:.0%}"
                          + (" - FLAT: exiting everything" if regime_liquidate else ""))
         except Exception as e:
