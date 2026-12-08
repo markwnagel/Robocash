@@ -61,6 +61,25 @@ def earnings_seen(cache_dir: Path) -> pd.DataFrame:
 # Matching a name's block from any date labelled EXEL, bought by the replay on 10-22 with its report 7 days out,
 # with a 10-26 "earnings in 3d" block (monitor F-45, 2026-10-30).
 GATE_DAYS = 1
+GATE_CLASSES = ("retired", "earnings", "merger", "unsimulated")
+
+
+def live_rules_not_replayed(cfg: dict) -> list:
+    """The live rules switched on today that the replay does not apply, by config key, so a gap they cause is never
+    read as drift (monitor R-81: VRNS kept out live by a rule the replay cannot run)."""
+    fcfg = cfg.get("facts") or {}
+    rules = []
+    if (cfg.get("analyst") or {}).get("enabled"):
+        rules.append("analyst")
+    if fcfg.get("enabled"):
+        rules.append("headline blocks (classifier: offering, acquisition target)")
+        if fcfg.get("social_enabled", True):
+            rules.append("facts.social_z_exclude_at")
+        if fcfg.get("offering_block", True):
+            rules.append("facts.offering_block")
+        if fcfg.get("merger_block", True):
+            rules.append("facts.merger_block")
+    return rules
 
 
 def gate_index(book: pd.DataFrame, pos: dict) -> dict:
@@ -82,10 +101,15 @@ def gate_near(gates: dict, sym: str, i: int, days: int = GATE_DAYS) -> str | Non
 def gate_class(why: str, offering_block: bool = False) -> str:
     """retired: a rule live no longer applies (the dilution block, facts.offering_block false since 2026-10-19).
     earnings: a current rule the replay applies too, so a gate here is a real mismatch (the replay blocks reports
-    1-5 days out, live 0-5). unsimulated: the analyst and the headline/social blocks, which the replay never runs."""
+    1-5 days out, live 0-5). merger: the pending-merger block (facts.merger_block), a live rule the replay cannot
+    run point-in-time - the panel holds no dated EDGAR history (monitor R-81, 2026-12-04). unsimulated: the analyst
+    and the headline/social blocks, which the replay never runs, and a failed earnings lookup (live blocks blind; the
+    replay reads the dates it has)."""
+    if why.startswith("blocked: pending merger"):
+        return "merger"
     if why.startswith("blocked: dilutive filing"):
         return "unsimulated" if offering_block else "retired"
-    if why.startswith("blocked: earnings"):
+    if why.startswith("blocked: earnings in"):
         return "earnings"
     return "unsimulated"
 
@@ -271,7 +295,7 @@ def attribute(bt_entries: list, bt_trades: pd.DataFrame, last_close: pd.Series, 
     gates = gate_index(book, pos)
     pts = {"matched_live": sum(p["live"]["pnl"] for p in pairs), "matched_backtest": sum(p["bt"]["pnl"] for p in pairs),
            "backtest_only_unfilled": 0.0, "backtest_only_gated_retired": 0.0, "backtest_only_gated_earnings": 0.0,
-           "backtest_only_gated_unsimulated": 0.0, "backtest_only_no_capacity": 0.0, "backtest_only_other": 0.0,
+           "backtest_only_gated_merger": 0.0, "backtest_only_gated_unsimulated": 0.0, "backtest_only_no_capacity": 0.0, "backtest_only_other": 0.0,
            "live_only": sum(a["pnl"] for k, a in live.items() if k not in used)}
     for u in unpaired:
         why = gate_near(gates, u["symbol"], u["sig"])
@@ -284,7 +308,7 @@ def attribute(bt_entries: list, bt_trades: pd.DataFrame, last_close: pd.Series, 
         else:
             pts["backtest_only_other"] += u["bt"]["pnl"]
     out = {k: round(100 * v / capital, 2) for k, v in pts.items()}
-    out["backtest_only_gated"] = round(sum(out[f"backtest_only_gated_{c}"] for c in ("retired", "earnings", "unsimulated")), 2)
+    out["backtest_only_gated"] = round(sum(out[f"backtest_only_gated_{c}"] for c in GATE_CLASSES), 2)
     out.update(split_pairs(pairs, capital))
     out["matched_unfilled"] = sum(1 for u in unpaired
                                   if any(abs(j - u["sig"]) <= tolerance for j in staged.get(u["symbol"], [])))
@@ -379,7 +403,7 @@ def run(cfg: dict, data=None, start: date | None = None, end: date | None = None
             "live_cash_share": round(float((eq["cash"] / eq["equity"]).mean()), 3),
             "backtest_cash_share": round(float((curve["cash"] / curve["equity"]).mean()), 3),
             "entries": ent, "backtest_trades_closed": int(len(trades)), "backtest_entries": len(log),
-            "since_release": since, "attribution_pts": attr}
+            "since_release": since, "attribution_pts": attr, "live_rules_not_replayed": live_rules_not_replayed(cfg)}
 
 
 def alarms(res: dict, cfg: dict, today: date) -> list:
@@ -420,7 +444,7 @@ def markdown(res: dict) -> list:
              f"counts as a match)"]
     a = res.get("attribution_pts") or {}
     if a and "error" not in a:
-        g = {c: -a.get(f"backtest_only_gated_{c}", 0.0) for c in ("retired", "earnings", "unsimulated")}
+        g = {c: -a.get(f"backtest_only_gated_{c}", 0.0) for c in GATE_CLASSES}
         lines.append(f"- the gap by cause, in points: same names {a['matched_difference']:+.1f} (live {a['matched_live']:+.1f} "
                      f"vs backtest {a['matched_backtest']:+.1f}); backtest-only kept out live {-a['backtest_only_gated']:+.1f}; "
                      f"staged live but never filled {-a.get('backtest_only_unfilled', 0.0):+.1f}; "
@@ -429,7 +453,8 @@ def markdown(res: dict) -> list:
                      f"fills, sizing and idle cash {a['residual']:+.1f}")
         if a['backtest_only_gated']:
             lines.append(f"  - kept out live, by gate: retired rule (dilution block) {g['retired']:+.1f}; earnings block "
-                         f"(the replay applies it too: a real mismatch) {g['earnings']:+.1f}; analyst or headline/social "
+                         f"(the replay applies it too: a real mismatch) {g['earnings']:+.1f}; pending merger (not simulated) "
+                         f"{g['merger']:+.1f}; analyst or headline/social "
                          f"block (not simulated) {g['unsimulated']:+.1f}")
         if a.get("matched_pairs"):
             med = a.get("matched_size_ratio_median")
@@ -448,6 +473,8 @@ def markdown(res: dict) -> list:
     if e.get("backtest_only_gated_live"):
         lines.append(f"  - {e['backtest_only_gated_live']} of the {e['backtest_only']} backtest-only names were kept out "
                      f"live by a gate that fired on the backtest's signal day (a hard-filter block or an analyst veto)")
+    if res.get("live_rules_not_replayed"):
+        lines.append(f"  - live rules the replay does not apply: {', '.join(res['live_rules_not_replayed'])}")
     if e.get("median_lag_days") is not None:
         lines.append("  - " + lag_text(e["median_lag_days"], e.get("lag_counts") or {}))
     if e["backtest_only_names"]:
