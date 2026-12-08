@@ -124,3 +124,68 @@ def test_the_desk_script_keeps_the_mac_awake_for_the_afternoon_health_review(tmp
     holds = [int(line.split()[-1]) for line in (tmp_path / "hold.txt").read_text().splitlines()]
     assert abs(holds[0] - max(1200, left)) <= 61         # until 23:59 (date fills in the current seconds)
     assert holds[1] == 1200                               # a time already past: the 20 minutes alone
+
+
+# The desk script fast-forwards main before the run (monitor R-73, owner approved 2026-12-08).
+def _git(cwd: Path, *a: str) -> str:
+    return subprocess.run(["git", "-C", str(cwd), "-c", "user.name=t", "-c", "user.email=t@example.com", *a],
+                          check=True, capture_output=True, text=True).stdout.strip()
+
+
+def _synced_project(tmp_path: Path) -> tuple[Path, Path]:
+    """origin (bare) <- upstream clone that pushes new commits; work = the desk's checkout, one commit behind."""
+    origin, up = tmp_path / "origin.git", tmp_path / "up"
+    subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(origin)], check=True)
+    subprocess.run(["git", "clone", "-q", str(origin), str(up)], check=True, capture_output=True)
+    (up / "a.txt").write_text("one\n")
+    _git(up, "add", "a.txt")
+    _git(up, "commit", "-q", "-m", "one")
+    _git(up, "push", "-q", "origin", "HEAD:main")
+    work = tmp_path / "work"
+    subprocess.run(["git", "clone", "-q", str(origin), str(work)], check=True, capture_output=True)
+    (work / "launchd").mkdir()
+    shutil.copy2(ROOT / "launchd" / "teamrobo-desk", work / "launchd" / "teamrobo-desk")
+    py = work / ".venv" / "bin" / "python"
+    py.parent.mkdir(parents=True)
+    py.write_text(f'#!/bin/sh\necho "$* $(git rev-parse --short HEAD) $TEAMROBO_SYNC_RESULT" >> "{tmp_path}/calls.txt"\n')
+    py.chmod(0o755)
+    (up / "a.txt").write_text("two\n")
+    _git(up, "commit", "-q", "-am", "two")
+    _git(up, "push", "-q", "origin", "HEAD:main")
+    return work, up
+
+
+def _run_desk(work: Path, **env) -> str:
+    subprocess.run([str(work / "launchd" / "teamrobo-desk")], cwd="/", timeout=60,
+                   env={**os.environ, "TEAMROBO_HOLD_SECONDS": "1", "TEAMROBO_AWAKE_UNTIL": "00:00",
+                        "TEAMROBO_EMAIL_AT": "2400", **env})
+    return (work.parent / "calls.txt").read_text().splitlines()[-1]
+
+
+def test_the_desk_runs_on_merged_main_after_a_fast_forward(tmp_path):
+    work, up = _synced_project(tmp_path)
+    before, tip = _git(work, "rev-parse", "--short", "HEAD"), _git(up, "rev-parse", "--short", "HEAD")
+    assert _run_desk(work) == f"run_daily.py {tip} updated {before}..{tip}"
+    assert _run_desk(work) == f"run_daily.py {tip} current {tip}"
+    assert _run_desk(work, TEAMROBO_SYNC="0") == f"run_daily.py {tip} off (TEAMROBO_SYNC=0)"
+
+
+def test_the_sync_never_forces_and_the_desk_runs_anyway(tmp_path):
+    work, _ = _synced_project(tmp_path)
+    before = _git(work, "rev-parse", "--short", "HEAD")
+    (work / "a.txt").write_text("a local edit\n")                       # the update would overwrite it
+    assert _run_desk(work) == f"run_daily.py {before} failed: no fast-forward (running {before})"
+    assert (work / "a.txt").read_text() == "a local edit\n"
+    _git(work, "checkout", "-q", "a.txt")
+    _git(work, "checkout", "-q", "-b", "side")
+    assert _run_desk(work) == f"run_daily.py {before} skipped: on branch side"
+    _git(work, "checkout", "-q", "main")
+    _git(work, "remote", "set-url", "origin", str(tmp_path / "gone.git"))
+    assert _run_desk(work) == f"run_daily.py {before} failed: fetch (running {before})"
+
+
+def test_a_run_records_the_sync_outcome(monkeypatch):
+    from desk import telemetry
+    monkeypatch.setenv("TEAMROBO_SYNC_RESULT", "updated aaa..bbb")
+    monkeypatch.setattr(telemetry, "_CODE", {})
+    assert telemetry.checkout().get("sync") == "updated aaa..bbb"

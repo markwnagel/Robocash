@@ -208,6 +208,12 @@ launchctl list | grep alpaca-desk      # should show all three, after any restar
   job checks that all three jobs are loaded and the 13:40 wake is scheduled - a problem is a MANUAL ACTION in the
   brief and email, a SEV1 in the monitor, and an alert from the Saturday audit. Stops sit at the broker and are
   unaffected by a missed run; time exits and the kill switch wait for the next one.
+- **The desk runs merged code.** Before `run_daily.py`, `teamrobo-desk` fast-forwards a checkout on `main` to
+  `origin/main` (a public repo: no credentials; the fetch gives up after 60 s). It never resets, merges, stashes or
+  switches branch: on another branch, with local commits, or with a local edit the update would overwrite, it leaves
+  the checkout alone, the desk runs anyway, and the stale-code alarm fires. The outcome is in `state/launchd.log` and
+  the run's `run_start` (`sync`). A change to `requirements.txt` is flagged, not installed. `TEAMROBO_SYNC=0` turns
+  it off.
 - **How a run knows it was scheduled.** Each plist sets `TEAMROBO_JOB` to its label; telemetry records a run as
   `launchd` only when that is present, and every `run_start` records the process chain (`Python<sh<launchd`).
 
