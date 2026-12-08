@@ -271,8 +271,16 @@ def prompt_composition(payload: dict) -> dict:
     # By field as well as in total, so a smaller fact pack can be traced to headlines, filings or insider rows
     # (monitor F-69: -41% per symbol, from the shelf_filings cap and a quieter news week, inferred by hand).
     top = dict(sorted(fields.items(), key=lambda kv: -kv[1])[:8])
+    # Which symbols carry a field at all, every field however small: a short field such as merger_filings never makes
+    # the top 8 by size, and its absence there read as "not sent" (monitor F-74, 2026-12-04).
+    carried: dict = {}
+    for f in facts:
+        for k, v in (f or {}).items():
+            if v not in (None, "", [], {}, False):
+                carried[k] = carried.get(k, 0) + 1
     return {"prompt_chars": sections, "prompt_symbols": len(_symbols(payload)),
-            "prompt_fact_chars": sum(len(json.dumps(f, default=str)) for f in facts if f), "prompt_fact_fields": top}
+            "prompt_fact_chars": sum(len(json.dumps(f, default=str)) for f in facts if f), "prompt_fact_fields": top,
+            "prompt_fact_field_symbols": dict(sorted(carried.items()))}
 
 
 # Web searches the last _call_json made, so a role's agent_output can set its citations against them.
