@@ -7,7 +7,34 @@
 # caffeinate -i keeps the Mac from idling to sleep while the job works (pmset wakes it at 13:40).
 here=$(cd "$(dirname "$0")" && pwd) || exit 1
 cd "$here/.." || exit 1
-/usr/bin/caffeinate -i .venv/bin/python run_daily.py
+
+# Run today's merged code: fast-forward the checkout to origin/main before the desk starts (monitor R-73, owner
+# approved 2026-12-08; a PR merged after the last manual pull used to wait a day). Only a fast-forward of main -
+# never a reset, merge, stash or branch switch. Anything in the way (no network, another branch, local commits,
+# local edits the update would touch) leaves the checkout as it is and the desk runs anyway; the fetch has updated
+# origin/main, so the run records how far behind it is and the stale-code alarm fires (desk/telemetry.checkout).
+# The outcome reaches the run record as TEAMROBO_SYNC_RESULT. git writes new files rather than editing them in
+# place, so updating this script while it runs is safe: sh keeps reading the copy it opened.
+sync_checkout() {
+  [ "${TEAMROBO_SYNC:-1}" = 1 ] || { echo "off (TEAMROBO_SYNC=0)"; return; }
+  git rev-parse --git-dir >/dev/null 2>&1 || { echo "skipped: not a git checkout"; return; }
+  branch=$(git symbolic-ref -q --short HEAD) || { echo "skipped: detached HEAD"; return; }
+  [ "$branch" = main ] || { echo "skipped: on branch $branch"; return; }
+  before=$(git rev-parse --short HEAD)
+  # perl's alarm bounds the fetch: launchd has no timeout(1), and a wake with no network must not hold the desk.
+  GIT_TERMINAL_PROMPT=0 /usr/bin/perl -e 'alarm shift; exec @ARGV or exit 127' "${TEAMROBO_SYNC_TIMEOUT:-60}" \
+    git -c credential.helper= fetch -q origin main 2>/dev/null || { echo "failed: fetch (running $before)"; return; }
+  git merge -q --ff-only FETCH_HEAD >/dev/null 2>&1 || { echo "failed: no fast-forward (running $before)"; return; }
+  after=$(git rev-parse --short HEAD)
+  if [ "$before" = "$after" ]; then echo "current $after"; return; fi
+  note=""
+  git diff --quiet "$before" "$after" -- requirements.txt || note=" - requirements.txt changed, run .venv/bin/pip install -r requirements.txt"
+  echo "updated $before..$after$note"
+}
+synced=$(sync_checkout)
+echo "$(date '+%F %T') checkout sync: $synced"
+
+TEAMROBO_SYNC_RESULT=$synced /usr/bin/caffeinate -i .venv/bin/python run_daily.py
 status=$?
 
 # The desk ran late (the Mac was asleep at 13:40) or the 14:00 email job never fired: send today's email

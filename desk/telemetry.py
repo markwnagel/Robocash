@@ -158,6 +158,8 @@ def checkout() -> dict:
                 co["missing_commits"] = git("log", "--format=%h %s", "--no-merges", "-n", "10",
                                             "HEAD..origin/main").splitlines()
                 co["missing_paths"] = git("diff", "--name-only", "HEAD...origin/main").splitlines()[:30]
+            if co and os.environ.get("TEAMROBO_SYNC_RESULT"):
+                co["sync"] = os.environ["TEAMROBO_SYNC_RESULT"]   # launchd/teamrobo-desk's fast-forward (R-73)
             _CODE["checkout"] = co
         except Exception:
             _CODE["checkout"] = {}
