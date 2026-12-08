@@ -299,7 +299,7 @@ def main() -> None:
         "cash": float(acct.cash), "positions": positions, "unrealized": holdings["pnl"],
         "closed_today": closed, "staged": staged, "perf": perf,
         "moves_plain": plain_summaries(moves, cfg),
-        "movers": movers(positions), "news": news, "quote_links": links,
+        "movers": movers(R.at_close(positions, holdings)), "news": news, "quote_links": links,
         "holdings": holdings,
         "changes": changes, "halted": st.get("halt_reason") if st.get("halted") else None,
         "notes": brief_notes(today), "health": health_today(today, cfg),
