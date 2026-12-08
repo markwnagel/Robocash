@@ -9,7 +9,7 @@ from __future__ import annotations
 import re
 from html import escape
 
-from desk.report import snapshot_line, trim_text
+from desk.report import flagged_text, snapshot_line, trim_text
 
 INK, MUTED, LINE, BG, PANEL = "#16181d", "#6b7280", "#e6e8eb", "#ffffff", "#f7f8fa"
 POS, NEG = "#0f7a3d", "#b3261e"
@@ -264,13 +264,15 @@ def build_html(ctx: dict) -> str:
     if news:
         rows = ""
         for n in news:
+            # Under the ticker, not after the headline: the flags come from all of the name's headlines, and beside
+            # one they read as that headline's topic (2026-12-08: "Jefferies Adjusts Price Target" tagged offering).
             flags = ""
             if n["flags"]:
-                flags = (f'<span style="background:#fdecea;color:{NEG};font-size:10px;font-weight:600;'
-                         f'padding:2px 6px;border-radius:3px;margin-left:6px;white-space:nowrap;">'
-                         f'{escape(", ".join(n["flags"]))}</span>')
-            rows += ("<tr>" + _cell(_ticker(n["symbol"], links), width="64px")
-                     + _cell(f'{_link(n["headline"][:140], n.get("url"))}{flags}')
+                flags = (f'<div style="padding-top:3px;"><span title="{escape(flagged_text(n))}" style="background:#fdecea;'
+                         f'color:{NEG};font-size:10px;font-weight:600;padding:2px 6px;border-radius:3px;'
+                         f'white-space:nowrap;">{escape(", ".join(n["flags"]))}</span></div>')
+            rows += ("<tr>" + _cell(f'{_ticker(n["symbol"], links)}{flags}', width="64px")
+                     + _cell(_link(n["headline"][:140], n.get("url")))
                      + _num(f'{n["age_h"]:.0f}h') + "</tr>")
         parts.append(_section("Notable news", _table(rows)))
     else:

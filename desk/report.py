@@ -204,6 +204,24 @@ def diff_fingerprint(old: dict, new: dict) -> list:
     return lines
 
 
+def flagged_text(n: dict) -> str:
+    return f"{n['symbol']} flagged in today's headlines: {', '.join(n['flags'])}"
+
+
+def at_close(positions: list, holdings: dict | None) -> list:
+    """Positions re-marked at the holdings table's official close, so the movers and the table agree. The broker's
+    after-hours print put TGT at -3.19% in NOTABLE MOVES beside -2.81% in the table, and over the 3% line
+    (2026-12-08). A name with no closing bar keeps the broker's figures."""
+    rows = {r["symbol"]: r for r in (holdings or {}).get("rows") or [] if not r.get("live_mark")}
+    out = []
+    for p in positions:
+        r = rows.get(p["symbol"])
+        if r and r.get("day_pct") is not None and r.get("pnl_pct") is not None:
+            p = {**p, "price": r["close"], "day_pct": r["day_pct"], "total_pct": r["pnl_pct"]}
+        out.append(p)
+    return out
+
+
 def movers(positions: list, threshold: float = 0.03) -> dict:
     """{'notable': [...], 'rest': n} - holdings that moved more than the threshold today."""
     ranked = sorted(positions, key=lambda p: -abs(p["day_pct"]))
@@ -564,8 +582,11 @@ def build_report(ctx: dict) -> str:
     staged = ctx.get("staged") or []
     if staged:
         for s in staged:
-            L.append(f"  {s['side'].upper():<4} {s['symbol']:<5} x{s['qty']:<4.0f} limit {s['limit']:>8.2f}  "
-                     f"stop {s['stop']:>8.2f}  {trim_text(s.get('note', ''), max_chars=200)}".rstrip())
+            # An exit is a market order with no stop: "limit 0.00 stop 0.00" read like a broken order (12-04, 12-08).
+            limit = f"{s['limit']:>8.2f}" if s.get("limit") else f"{'market':>8}"
+            stop = f"{s['stop']:>8.2f}" if s.get("stop") else f"{'-':>8}"
+            L.append(f"  {s['side'].upper():<4} {s['symbol']:<5} x{s['qty']:<4.0f} limit {limit}  "
+                     f"stop {stop}  {trim_text(s.get('note', ''), max_chars=200)}".rstrip())
     else:
         L.append("  none")
     L.append("")
@@ -587,8 +608,11 @@ def build_report(ctx: dict) -> str:
     news = ctx.get("news") or []
     if news:
         for n in news:
-            flag = f" [{', '.join(n['flags'])}]" if n["flags"] else ""
-            L.append(f"  {n['symbol']:<5} {n['age_h']:>4.0f}h{flag}  {n['headline'][:96]}")
+            L.append(f"  {n['symbol']:<5} {n['age_h']:>4.0f}h  {n['headline'][:96]}")
+            if n["flags"]:
+                # The flags come from all of the name's headlines, not this one: "LTH [offering] Jefferies Adjusts
+                # Price Target" read as if the analyst note were the offering (2026-12-08).
+                L.append(f"  {'':<5} {'':>5}  {flagged_text(n)}")
     else:
         L.append("  no fresh coverage on held names")
     L.append("")
