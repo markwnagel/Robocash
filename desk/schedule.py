@@ -13,9 +13,11 @@ import subprocess
 from datetime import datetime, timedelta
 from pathlib import Path
 
-JOBS = {"desk": "com.alpaca-desk.daily", "report": "com.alpaca-desk.report", "audit": "com.alpaca-desk.weekly-audit"}
+JOBS = {"desk": "com.alpaca-desk.daily", "report": "com.alpaca-desk.report", "audit": "com.alpaca-desk.weekly-audit",
+        "stops": "com.alpaca-desk.stops"}
 AGENTS = Path.home() / "Library" / "LaunchAgents"
-WEEKDAY_JOBS = ("desk", "report")
+WEEKDAY_JOBS = ("desk", "report")       # not "stops": no wake covers the morning, so its slots are best effort and the
+                                        # desk brief says so on a day no check ran (desk/stops.brief_lines)
 MISSED_AFTER = timedelta(hours=3)      # a slot with no scheduled start this long after it was missed, not late
 DEFERRED_AFTER_MIN = 10                # a scheduled start later than this is recorded as deferred
 

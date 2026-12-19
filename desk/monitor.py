@@ -220,11 +220,14 @@ def brief_signatures(briefs: dict, baseline_briefs: dict, limit: int = 40) -> li
             elif on and line and not line.startswith(" "):
                 break
         return out
-    seen = {signature(n) for t in baseline_briefs.values() for n in notes(t)}
+    def sig(n: str) -> str:
+        # "1 open slot" and "0 open slots" are one note (monitor 2026-12-18 counted the singular as new).
+        return re.sub(r"\b([a-z]{3,}[^\W\d_s])s\b", r"\1", signature(n))
+    seen = {sig(n) for t in baseline_briefs.values() for n in notes(t)}
     groups = defaultdict(list)
     for day, text in sorted(briefs.items()):
         for n in notes(text):
-            groups[signature(n)].append((day, n))
+            groups[sig(n)].append((day, n))
     rows = [{"signature": sig, "count": len(v), "days": sorted({d for d, _ in v}), "new": sig not in seen,
              "example": v[0][1][:300]} for sig, v in groups.items()]
     rows.sort(key=lambda r: (not r["new"], -r["count"]))
@@ -402,6 +405,20 @@ def hard_alarms(runs: dict, jobs: dict, trading_days: set | None, events: list |
     alarms += stale_checkout_alarms(events)
     ends = [e for e in events or [] if e.get("event") == "run_end"]
     for e in ends:
+        if e.get("job") in ("desk", "stops") and e.get("stops_rejected"):
+            # The broker accepted the stop, then rejected it overnight, so the holding traded without one until this
+            # run put it back. 2026-11-09 and 2026-12-17 passed as ordinary re-placements, "0 unprotected".
+            desk_run, n = e["job"] == "desk", e["stops_rejected"]
+            alarms.append({"key": f"stop-rejected-{e['job']}-{str(e['ts'])[:10]}", "severity": "SEV1" if desk_run else "SEV2",
+                           "title": f"{n} protective stop(s) rejected by the broker after it accepted them",
+                           "detail": f"{e['job']} run {e.get('run_id')} at {e['ts']} found them gone. "
+                                     + ("The holding(s) traded without a stop that session; the desk run re-placed them."
+                                        if desk_run else "The morning check tried to put them back; see its notes.")})
+        if e.get("job") == "stops" and (int(e.get("unprotected") or 0) + int(e.get("protection_unverified") or 0)):
+            alarms.append({"key": f"stops-unprotected-{str(e['ts'])[:10]}", "severity": "SEV1",
+                           "title": "The morning stop check left holding(s) without a verified stop",
+                           "detail": f"run {e.get('run_id')} at {e['ts']}: {e.get('unprotected') or 0} without a stop, "
+                                     f"{e.get('protection_unverified') or 0} it could not verify. The alert email names them."})
         if e.get("job") == "desk":
             bare = (int(e.get("unprotected") or 0) + int(e.get("protection_unverified") or 0)
                     + int(e.get("protection_mismatch") or 0))

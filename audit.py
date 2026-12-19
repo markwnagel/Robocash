@@ -328,7 +328,7 @@ def trials_section(cfg: dict) -> str:
     """The backtest evidence at a glance, and whether the README table still matches the log."""
     from desk import trials as T
     log = T.load(ROOT / "state" / "history" / "trials.jsonl")
-    s = T.summary(log, int((cfg.get("backtest") or {}).get("prior_untracked_trials", 0)))
+    s = T.summary(log, int((cfg.get("backtest") or {}).get("prior_untracked_trials", 0)), cfg)
     if not s["rows"]:
         return "BACKTEST TRIALS\n  none logged yet"
     cur = s["current"]
@@ -337,7 +337,11 @@ def trials_section(cfg: dict) -> str:
         out.append(f"  current config: Deflated Sharpe {cur['dsr']:.2f} (bar 0.95), max DD {cur['maxdd']:.1%}")
     best = s["rows"][0]
     if cur and best is not cur:
-        out.append(f"  highest: {best['label']} {best['dsr']:.2f} - a candidate for --stagger, not a switch")
+        # A tagged run is one start of a finished study. The line called every leader a candidate, so the 2026-12-19
+        # audit put forward the regime band that was rejected on 2026-12-08.
+        out.append(f"  highest: {best['label']} {best['dsr']:.2f} - "
+                   + (f"already studied {best['ts'][:10]} ({best['tag']}) and not adopted; the result is in config.yaml's "
+                      f"comments" if best["tag"] else "a candidate for --stagger, not a switch"))
     lag = T.readme_lag(ROOT / "README.md", log)
     if lag:
         out.append(f"  README table is {lag} run(s) behind: python scripts/trials_report.py --write-readme")

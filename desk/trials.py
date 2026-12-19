@@ -85,6 +85,10 @@ def strategy_fingerprint(cfg: dict, slippage_bps: float, halt_cooldown: int) -> 
     # The live halt cooldown is the backtest's halt_cooldown, already below; hashing it twice would give
     # today's config a new id without changing a single backtest result.
     sections["risk"] = {k: v for k, v in sections["risk"].items() if k != "halt_cooldown_days"}
+    # Off is the same as absent: adding the key on 2026-12-08 gave an unchanged strategy a new id, and the email
+    # called its backtest reference out of date.
+    if not sections["regime"].get("off_band_pct"):
+        sections["regime"] = {k: v for k, v in sections["regime"].items() if k != "off_band_pct"}
     return {**sections,
             "facts": {k: cfg["facts"].get(k) for k in BACKTEST_FACTS},
             "slippage_bps": slippage_bps, "halt_cooldown": halt_cooldown}
@@ -136,7 +140,27 @@ def _label(t: dict) -> str:
     return ", ".join(f"{k.replace('_', '-')} {v}" for k, v in sorted(ov.items())) if ov else "config.yaml"
 
 
-def summary(log: list, prior_untracked: int) -> dict:
+def _is_config(t: dict, cfg: dict | None) -> bool:
+    """Whether a logged run is config.yaml as it stands: no overrides, or only ones that repeat its values (a study's
+    "today" arm). Runs from before the current release tested an older config. Until 2026-12-19 only runs without
+    overrides counted, so the audit quoted v2.0's numbers (+68%, -18.7%) as v2.1's."""
+    ov = t.get("overrides") or {}
+    if cfg is None:
+        return not ov
+    if t["ts"][:10] < str((cfg.get("release") or {}).get("since") or ""):
+        return False
+    for path, want in ov.items():
+        node = cfg
+        for part in path.split("."):
+            if not isinstance(node, dict) or part not in node:
+                return False
+            node = node[part]
+        if node != want:
+            return False
+    return True
+
+
+def summary(log: list, prior_untracked: int, cfg: dict | None = None) -> dict:
     """Latest run of every variant on the window where the most variants were tested, each with its DSR."""
     if not log:
         return {"rows": [], "runs": 0}
@@ -149,16 +173,22 @@ def summary(log: list, prior_untracked: int) -> dict:
         if (t.get("universe_id"), t.get("start"), t.get("end")) == key:
             latest[t["config_id"]] = t
             runs[t["config_id"]] = runs.get(t["config_id"], 0) + 1
-    plain = [t for t in latest.values() if not t.get("overrides")]
-    current = max(plain, key=lambda t: t["ts"])["config_id"] if plain else None
+    plain = [t for t in latest.values() if _is_config(t, cfg)]
+    cur = max(plain, key=lambda t: t["ts"]) if plain else None
+    current = cur["config_id"] if cur else None
+    for t in plain:                        # each study's "today" arm is the same run: one row, not one per study
+        if t is not cur and t["stats"]["sr_daily"] == cur["stats"]["sr_daily"]:
+            runs[current] += runs[t["config_id"]]
+            del latest[t["config_id"]]
     rows = []
     for cid, t in latest.items():
         v = judge(log, t, prior_untracked)
-        label = _label(t)
+        label = "config.yaml" if cid == current else _label(t)
         if not t.get("overrides") and cid != current:
             label = f"config.yaml as of {t['ts'][:10]} (superseded)"
         rows.append({"label": label, "current": cid == current, "dsr": v["dsr"], "total": t["total"],
-                     "maxdd": t["maxdd"], "sharpe": t["sharpe_annual"], "runs": runs[cid]})
+                     "maxdd": t["maxdd"], "sharpe": t["sharpe_annual"], "runs": runs[cid],
+                     "tag": t.get("tag") or "", "ts": t["ts"]})
     rows.sort(key=lambda r: -r["dsr"])
     return {"rows": rows, "runs": len(log), "last_run": max(t["ts"] for t in log), "window": key,
             "n_trials": len({t["config_id"] for t in log}) + int(prior_untracked),
@@ -171,7 +201,7 @@ def markdown(s: dict) -> str:
     uid, start, end = s["window"]
     lines = [f"_Generated from {s['runs']} logged runs (latest {s['last_run'][:16].replace('T', ' ')} UTC) by "
              f"`scripts/trials_report.py --write-readme`. Window {start} to {end}, universe `{uid}`, "
-             f"N = {s['n_trials']} trials._", "",
+             f"N = {s['n_trials']} trials. Each variant changed the config of its day, so older rows sit on an older base._", "",
              "| Variant | Deflated Sharpe | Return | Max DD | Sharpe | Runs |", "|---|---|---|---|---|---|"]
     for r in s["rows"]:
         name = f"**current: {r['label']}**" if r["current"] else r["label"]

@@ -127,7 +127,9 @@ class Broker:
 
     def live_exit_orders(self, symbol: str) -> dict:
         """{'stop', 'target', 'close'}: the sell orders that can still fire (order or None each). 'close' is a
-        working market sell - a close sent earlier that has not filled yet.
+        working market sell - a close sent earlier that has not filled yet. 'rejected' is the latest stop when the
+        broker rejected it after accepting it: MSI's GTC stop, accepted 2026-12-16 13:43 PT, was rejected at 01:00 PT
+        the next morning and the holding traded a full session bare (GKOS the same on 2026-11-09).
         Status OPEN does NOT include 'held', which is where a resting stop leg sits, so query ALL."""
         try:
             orders = self.t.get_orders(GetOrdersRequest(
@@ -138,7 +140,9 @@ class Broker:
             return {"stop": None, "target": None, "close": None, "error": True}
         live = [o for o in orders if o.symbol == symbol and o.side == OrderSide.SELL
                 and o.status.value not in DEAD_ORDER_STATUSES and o.status.value != "filled"]
-        return {"stop": next((o for o in live if o.stop_price), None),
+        stops = [o for o in orders if o.symbol == symbol and o.side == OrderSide.SELL and o.stop_price]  # newest first
+        rejected = stops[0] if stops and stops[0].status.value == "rejected" else None
+        return {"rejected": rejected, "stop": next((o for o in live if o.stop_price), None),
                 "target": next((o for o in live if o.limit_price and not o.stop_price), None),
                 "close": next((o for o in live if not o.limit_price and not o.stop_price), None), "error": False}
 

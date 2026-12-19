@@ -22,7 +22,7 @@ def main() -> None:
     args = ap.parse_args()
     cfg = load_config()
     log = T.load(ROOT / "state" / "history" / "trials.jsonl")
-    block = T.markdown(T.summary(log, int((cfg.get("backtest") or {}).get("prior_untracked_trials", 0))))
+    block = T.markdown(T.summary(log, int((cfg.get("backtest") or {}).get("prior_untracked_trials", 0)), cfg))
     if args.write_readme:
         T.write_readme(ROOT / "README.md", block)
         print(f"README.md trials table rewritten from {len(log)} runs")

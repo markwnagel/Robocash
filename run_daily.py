@@ -41,7 +41,7 @@ from desk.portfolio import (decay_exit, entry_limit, pace_entries, pyramid_due, 
 from desk.regime import current_regime, regime_params, vix_series
 from desk.risk import auto_resume_due, can_exit_today, clear_halt, enforce_entry_limits, evaluate, resume_date
 from desk.signals import compute_panels, history_bars_needed, momentum_months, rerank, snapshot, unranked_reason
-from desk import schedule, shadow, telemetry
+from desk import schedule, shadow, stops, telemetry
 from desk.state import account_change, load_state, save_state, write_brief
 
 log = logging.getLogger("desk")
@@ -172,7 +172,9 @@ def main() -> None:
                          f"{telemetry.redact(str(e))[:200]}) - no exits or entries today; protective stops were "
                          f"still checked. See state/launchd.log.")
     exits, entries, adds = plan["exits"], plan["entries"], plan["adds"]
-    notes += schedule.schedule_problems(schedule.loaded_jobs(), schedule.repeating_wake())
+    loaded = schedule.loaded_jobs()
+    notes += schedule.schedule_problems(loaded, schedule.repeating_wake())
+    notes += stops.brief_lines(today, (loaded or {}).get("stops", False))
     try:
         protect(st, broker, exits, notes)
         execute(args, cfg, today, st, broker, acct, exits, entries, adds, notes, session_open, plan.get("trims"))
@@ -204,6 +206,8 @@ def main() -> None:
                    manual_actions=count("MANUAL ACTION"), cap_breaches=count("% cap - sell"),
                    unprotected=count(NO_STOP), protection_unverified=count("protection UNVERIFIED"),
                    protection_replaced=count("protective stop re-placed"), order_errors=count("ORDER FAILED"),
+                   # This run's own finds: the morning check's are quoted in the notes and alarm from its own run.
+                   stops_rejected=sum(stops.REJECTED in n and not n.startswith(stops.MORNING) for n in notes),
                    protection_mismatch=count("protection MISMATCH"),
                    stop_not_raised=count("stop NOT raised"), decay_deferred=count("signal-decay check deferred"),
                    data_concerns=count("data concern:"), session_open=session_open,
@@ -733,7 +737,10 @@ def ensure_stop(broker, sym: str, pos: dict, notes: list) -> None:
         return
     try:
         broker.submit_exit_protection(sym, int(float(pos["qty"])), float(pos["stop"]), pos.get("target"))
-        notes.append(f"{sym} protective stop re-placed at {pos['stop']:.2f} (GTC)")
+        notes.append(f"{sym} protective stop re-placed at {pos['stop']:.2f} (GTC)"
+                     + stops.rejected_text(legs.get("rejected")))
+        if legs.get("rejected") is not None:
+            telemetry.order_event("stop_rejected", sym, order_id=str(legs["rejected"].id), restored=True)
     except Exception as e:
         log.error("protective stop for %s rejected: %s", sym, e)
         notes.append(f"MANUAL ACTION: {sym} {NO_STOP}: re-placing it at {pos['stop']:.2f} was rejected "

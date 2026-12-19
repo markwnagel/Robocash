@@ -149,7 +149,7 @@ def research_line(cfg: dict, seen: int | None) -> tuple:
     log = T.load(Path(cfg["_root"]) / "state" / "history" / "trials.jsonl")
     if seen is None or len(log) <= seen:
         return None, len(log)
-    s = T.summary(log, int((cfg.get("backtest") or {}).get("prior_untracked_trials", 0)))
+    s = T.summary(log, int((cfg.get("backtest") or {}).get("prior_untracked_trials", 0)), cfg)
     cur = s.get("current")
     line = f"{len(log) - seen} new backtest run(s) since the last email"
     if cur:

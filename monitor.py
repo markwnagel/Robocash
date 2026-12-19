@@ -37,7 +37,7 @@ from desk.state import STATE_DIR, atomic_write_text
 log = logging.getLogger("desk.monitor")
 MON_DIR = STATE_DIR / "monitor"
 JOB_PLISTS = {"desk": "com.alpaca-desk.daily", "report": "com.alpaca-desk.report",
-              "audit": "com.alpaca-desk.weekly-audit"}
+              "audit": "com.alpaca-desk.weekly-audit", "stops": "com.alpaca-desk.stops"}
 # How old a slot must be before a missing run_start counts as missed. The desk slot (13:40) is 20 minutes
 # before this job, so its grace must be shorter than that or a missed desk run is only noticed a day later;
 # run_start is written within seconds of launch, however long the run then takes. The report runs after
@@ -229,7 +229,7 @@ def main() -> None:
     loaded, wake = schedule.loaded_jobs(), schedule.repeating_wake()
     for job, ok in (loaded or {}).items():
         if not ok:          # a job that is not loaded never runs and never logs: say so while this one can
-            alarms.append({"key": f"{job}-not-loaded-{now.date()}", "severity": "SEV1" if job != "audit" else "SEV2",
+            alarms.append({"key": f"{job}-not-loaded-{now.date()}", "severity": "SEV1" if job in ("desk", "report") else "SEV2",
                            "title": f"The {job} job is not loaded in launchd",
                            "detail": f"{schedule.JOBS[job]} will not run until it is loaded again (after a restart "
                                      f"macOS loads only jobs allowed under Login Items & Extensions > Allow in the "
@@ -283,6 +283,8 @@ def main() -> None:
         "signals": role_signals(window),
         "feeds": feed_signals(window), "baseline_feeds": feed_signals(base["events"]),
         "baseline_signals": role_signals(base["events"]),
+        # Job run times over the baseline, scheduled runs only: a slower desk run had nothing to be judged against.
+        "baseline_job_duration_s": {k: v["duration_s_scheduled"] for k, v in job_signals(base["events"], now).items()},
         "vs_baseline": compare_roles(role_signals(window), role_signals(base["events"])),
         "log_signatures": log_signatures(window, base["events"]),
         "brief_signatures": brief_signatures(briefs, base_briefs),

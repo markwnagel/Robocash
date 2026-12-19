@@ -1,0 +1,7 @@
+#!/bin/sh
+# TeamRobo morning stop check - launchd job com.alpaca-desk.stops, weekdays 06:40, 07:40, 08:40 and 10:40 local
+# (09:40 ET on). Nothing wakes the Mac for it (pmset allows one repeating wake, 13:40): it runs at the next
+# maintenance wake, so the later slots are second chances. Repeats are harmless (check_stops.py).
+here=$(cd "$(dirname "$0")" && pwd) || exit 1
+cd "$here/.." || exit 1
+exec /usr/bin/caffeinate -i .venv/bin/python check_stops.py
