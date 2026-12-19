@@ -23,6 +23,14 @@ def test_each_job_starts_its_named_script_on_the_same_schedule():
         assert slots == {(d, hour, minute) for d in range(1, 6)}
 
 
+def test_the_stop_check_runs_after_the_open_on_weekdays():
+    plist = plistlib.loads((ROOT / "launchd" / "com.alpaca-desk.stops.plist").read_bytes())
+    assert plist["ProgramArguments"] == ["__PROJECT_DIR__/launchd/teamrobo-stops"]
+    assert (ROOT / "launchd" / "teamrobo-stops").stat().st_mode & stat.S_IXUSR
+    slots = {(d["Weekday"], d["Hour"], d["Minute"]) for d in plist["StartCalendarInterval"]}
+    assert slots == {(d, h, 40) for d in range(1, 6) for h in (6, 7, 8, 10)}     # the open is 06:30 Pacific
+
+
 def test_each_job_names_itself_to_the_runs_it_starts():
     """launchd's XPC_SERVICE_NAME did not reach Python under the named scripts, so on 2026-09-30 every scheduled
     run was recorded as manual (monitor F-17). The job's label now travels as an ordinary variable."""

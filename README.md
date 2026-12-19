@@ -180,15 +180,16 @@ cp .env.example .env     # Alpaca paper keys, Anthropic key, SEC_USER_AGENT, FIN
 ## Schedule
 
 ```bash
-for p in daily report weekly-audit; do
+for p in daily report weekly-audit stops; do
   sed "s|__PROJECT_DIR__|$(pwd)|g" launchd/com.alpaca-desk.$p.plist > ~/Library/LaunchAgents/com.alpaca-desk.$p.plist
   launchctl load ~/Library/LaunchAgents/com.alpaca-desk.$p.plist
 done
-launchctl list | grep alpaca-desk      # should show all three, after any restart too
+launchctl list | grep alpaca-desk      # should show all four, after any restart too
 ```
 
 | Job | When (Mac local, Pacific) | Runs |
 |---|---|---|
+| `com.alpaca-desk.stops` | weekdays 06:40, 07:40, 08:40, 10:40 | `launchd/teamrobo-stops` -> `check_stops.py` |
 | `com.alpaca-desk.daily` | weekdays 13:40 (16:40 ET) | `launchd/teamrobo-desk` -> `run_daily.py` |
 | `com.alpaca-desk.report` | weekdays 14:00 | `launchd/teamrobo-email` -> `monitor.py`, then `report_daily.py` |
 | `com.alpaca-desk.weekly-audit` | Saturday 09:00 | `audit.py` |
@@ -196,7 +197,7 @@ launchctl list | grep alpaca-desk      # should show all three, after any restar
 - **launchd uses the Mac's local time.** On a machine in another zone, convert before editing the plists.
 - **Allow them in the background.** macOS loads these jobs at login only if they are switched on under System
   Settings > General > Login Items & Extensions > Allow in the Background, where they appear as `teamrobo-desk`,
-  `teamrobo-email` and `caffeinate`. Named scripts are used for that reason: inline `/bin/sh -c` commands were
+  `teamrobo-email`, `teamrobo-stops` and `caffeinate`. Named scripts are used for that reason: inline `/bin/sh -c` commands were
   listed as "sh", got switched off, and did not load after a restart (2026-09-27).
 - **Waking the Mac.** launchd does not wake a sleeping Mac. A `pmset repeat wakeorpoweron` event at 13:40 starts the
   desk job, which keeps the machine awake (`caffeinate -i`) for 20 minutes after it finishes and at least until
@@ -205,9 +206,14 @@ launchctl list | grep alpaca-desk      # should show all three, after any restar
 - **When the schedule slips.** launchd starts a missed job when the Mac next wakes. Before 16:20 ET on a session day
   that run is protect-only (sync, kill switch, stop check; no exits or entries). A desk run that finishes after
   14:00 sends the day's email itself; `report_daily.py` sends at most one email a day (`--resend` overrides). Every
-  job checks that all three jobs are loaded and the 13:40 wake is scheduled - a problem is a MANUAL ACTION in the
-  brief and email, a SEV1 in the monitor, and an alert from the Saturday audit. Stops sit at the broker and are
+  job checks that all four jobs are loaded and the 13:40 wake is scheduled - a problem is a MANUAL ACTION in the
+  brief and email, a SEV1 in the monitor (SEV2 for the stop check and the audit), and an alert from the Saturday audit. Stops sit at the broker and are
   unaffected by a missed run; time exits and the kill switch wait for the next one.
+- **The morning stop check.** The broker can accept a stop after the close and reject it before the next open (GKOS
+  2026-11-09, MSI 2026-12-17: a full session without one). `check_stops.py` re-places a missing stop at the level on
+  record. It never sells, moves a resting stop or writes `state.json`; a price already through the stop is an alert
+  for you. It emails only when a stop was missing or unverifiable. The 13:40 wake does not cover it: the Mac runs it
+  at its next brief wake, so a slot can be late or missed, and the desk brief says when no check ran that day.
 - **The desk runs merged code.** Before `run_daily.py`, `teamrobo-desk` fast-forwards a checkout on `main` to
   `origin/main` (a public repo: no credentials; the fetch gives up after 60 s). It never resets, merges, stashes or
   switches branch: on another branch, with local commits, or with a local edit the update would overwrite, it leaves
@@ -369,35 +375,39 @@ approximated from daily bars or an AI layer the backtest does not simulate: a hi
 sufficient.
 
 <!-- trials:start -->
-_Generated from 124 logged runs (latest 2026-11-15 07:42 UTC) by `scripts/trials_report.py --write-readme`. Window 2023-09-11 to 2026-09-11, universe `pit`, N = 111 trials._
+_Generated from 138 logged runs (latest 2026-12-19 18:38 UTC) by `scripts/trials_report.py --write-readme`. Window 2023-09-11 to 2026-09-11, universe `pit`, N = 117 trials. Each variant changed the config of its day, so older rows sit on an older base._
 
 | Variant | Deflated Sharpe | Return | Max DD | Sharpe | Runs |
 |---|---|---|---|---|---|
-| exits.max-hold-days 126, exits.min-hold-days 21, exits.signal-decay-rank 80, exits.stop-atr-multiple 4.0, exits.take-profit-r-multiple 0.0, portfolio.cash-sweep {'enabled': True, 'band_pct': 0.02}, portfolio.max-position-pct 0.07, portfolio.max-positions 25, portfolio.target-positions 20, signals.momentum-lookback-days 252 | 0.90 | +140% | -22.2% | 1.31 | 2 |
-| exits.max-hold-days 126, exits.min-hold-days 21, exits.signal-decay-rank 80, exits.stop-atr-multiple 4.0, exits.take-profit-r-multiple 0.0, portfolio.max-position-pct 0.07, portfolio.max-positions 25, portfolio.target-positions 20, signals.momentum-lookback-days 252 | 0.87 | +120% | -18.1% | 1.22 | 3 |
-| portfolio.min-entry-fraction 0 | 0.80 | +97% | -21.0% | 1.06 | 2 |
-| portfolio.min-entry-fraction 0.25 | 0.75 | +85% | -20.8% | 0.96 | 2 |
-| portfolio.correlation-days 120 | 0.73 | +70% | -18.7% | 0.92 | 1 |
-| facts.offering-block-backtest False | 0.73 | +68% | -18.7% | 0.91 | 1 |
-| portfolio.cash-sweep {'enabled': False} | 0.73 | +68% | -18.7% | 0.91 | 2 |
-| **current: config.yaml** | 0.73 | +68% | -18.7% | 0.91 | 1 |
-| regime.off-liquidate True | 0.71 | +64% | -16.0% | 0.89 | 1 |
-| exits.max-hold-days 126, exits.min-hold-days 21, exits.signal-decay-rank 80, exits.stop-atr-multiple 4.0, exits.take-profit-r-multiple 0.0, portfolio.max-position-pct 0.07, portfolio.max-positions 25, portfolio.target-positions 20 | 0.71 | +65% | -20.2% | 0.89 | 1 |
-| portfolio.max-position-pct 0.15, portfolio.risk-per-trade-pct 0.015, portfolio.trim-above-pct 0.2, portfolio.trim-to-pct 0.15 | 0.69 | +68% | -19.8% | 0.86 | 1 |
-| facts.offering-block-backtest True | 0.69 | +62% | -18.9% | 0.84 | 1 |
-| regime.risk-off-scale 1.0 | 0.68 | +62% | -20.1% | 0.84 | 1 |
-| portfolio.min-entry-fraction 0.5 | 0.68 | +71% | -22.7% | 0.84 | 2 |
-| portfolio.cash-sweep {'enabled': True, 'band_pct': 0.02} | 0.62 | +51% | -22.2% | 0.73 | 5 |
-| portfolio.cash-sweep {'enabled': True, 'band_pct': 0.05} | 0.61 | +50% | -21.7% | 0.72 | 2 |
-| risk.max-cumulative-drawdown-pct 0.35, risk.max-drawdown-pct 0.25 | 0.59 | +47% | -25.8% | 0.69 | 1 |
-| portfolio.target-positions 15 | 0.59 | +50% | -20.9% | 0.69 | 1 |
-| portfolio.max-position-pct 0.15, portfolio.risk-per-trade-pct 0.0125, portfolio.trim-above-pct 0.2, portfolio.trim-to-pct 0.15 | 0.59 | +45% | -19.5% | 0.69 | 1 |
-| risk.max-drawdown-pct 0.99 | 0.58 | +43% | -29.2% | 0.67 | 1 |
-| portfolio.target-positions 15, regime.off-liquidate True | 0.56 | +44% | -16.6% | 0.65 | 1 |
-| exits.signal-decay-rank 80 | 0.54 | +39% | -18.3% | 0.61 | 1 |
-| exits.max-hold-days 252, exits.min-hold-days 63, exits.signal-decay-rank 100, exits.stop-atr-multiple 10.0, exits.take-profit-r-multiple 0.0, portfolio.max-position-pct 0.06, portfolio.max-positions 30, portfolio.sizing notional, portfolio.target-positions 25, portfolio.vol-weighting False, signals.max-atr-pct 0.15, signals.momentum-lookback-days 252, signals.weights {'momentum': 1.0, 'short': 0.0, 'low_vol': 0.0} | 0.53 | +52% | -31.4% | 0.61 | 1 |
-| signals.weights {'momentum': 0.6, 'short': 0.1, 'low_vol': 0.3} | 0.42 | +17% | -15.5% | 0.45 | 1 |
-| signals.weights {'momentum': 0.6, 'short': 0.15, 'low_vol': 0.25} | 0.32 | +11% | -19.3% | 0.29 | 1 |
+| regime.off-band-pct 0.02 | 0.91 | +168% | -17.1% | 1.44 | 1 |
+| exits.max-hold-days 126, exits.min-hold-days 21, exits.signal-decay-rank 80, exits.stop-atr-multiple 4.0, exits.take-profit-r-multiple 0.0, portfolio.cash-sweep {'enabled': True, 'band_pct': 0.02}, portfolio.max-position-pct 0.07, portfolio.max-positions 25, portfolio.target-positions 20, signals.momentum-lookback-days 252 | 0.87 | +140% | -22.2% | 1.31 | 2 |
+| exits.max-hold-days 126, exits.min-hold-days 21, exits.signal-decay-rank 80, exits.stop-atr-multiple 4.0, exits.take-profit-r-multiple 0.0, portfolio.max-position-pct 0.07, portfolio.max-positions 25, portfolio.target-positions 20, signals.momentum-lookback-days 252 | 0.83 | +120% | -18.1% | 1.22 | 3 |
+| regime.risk-off-scale 0.75 | 0.82 | +115% | -20.9% | 1.18 | 1 |
+| regime.off-band-pct 0.03 | 0.79 | +109% | -22.2% | 1.12 | 1 |
+| regime.off-band-pct 0.05 | 0.79 | +109% | -22.2% | 1.12 | 1 |
+| **current: config.yaml** | 0.76 | +97% | -21.0% | 1.06 | 4 |
+| regime.risk-off-scale 1.0 | 0.72 | +91% | -23.4% | 0.99 | 2 |
+| portfolio.min-entry-fraction 0.25 | 0.71 | +85% | -20.8% | 0.96 | 2 |
+| portfolio.correlation-days 120 | 0.68 | +70% | -18.7% | 0.92 | 1 |
+| facts.offering-block-backtest False | 0.68 | +68% | -18.7% | 0.91 | 1 |
+| portfolio.cash-sweep {'enabled': False} | 0.68 | +68% | -18.7% | 0.91 | 2 |
+| config.yaml as of 2026-10-18 (superseded) | 0.68 | +68% | -18.7% | 0.91 | 1 |
+| regime.off-liquidate True | 0.66 | +64% | -16.0% | 0.89 | 1 |
+| exits.max-hold-days 126, exits.min-hold-days 21, exits.signal-decay-rank 80, exits.stop-atr-multiple 4.0, exits.take-profit-r-multiple 0.0, portfolio.max-position-pct 0.07, portfolio.max-positions 25, portfolio.target-positions 20 | 0.66 | +65% | -20.2% | 0.89 | 1 |
+| portfolio.max-position-pct 0.15, portfolio.risk-per-trade-pct 0.015, portfolio.trim-above-pct 0.2, portfolio.trim-to-pct 0.15 | 0.64 | +68% | -19.8% | 0.86 | 1 |
+| facts.offering-block-backtest True | 0.63 | +62% | -18.9% | 0.84 | 1 |
+| portfolio.min-entry-fraction 0.5 | 0.63 | +71% | -22.7% | 0.84 | 2 |
+| portfolio.cash-sweep {'enabled': True, 'band_pct': 0.02} | 0.56 | +51% | -22.2% | 0.73 | 5 |
+| portfolio.cash-sweep {'enabled': True, 'band_pct': 0.05} | 0.55 | +50% | -21.7% | 0.72 | 2 |
+| risk.max-cumulative-drawdown-pct 0.35, risk.max-drawdown-pct 0.25 | 0.54 | +47% | -25.8% | 0.69 | 1 |
+| portfolio.target-positions 15 | 0.53 | +50% | -20.9% | 0.69 | 1 |
+| portfolio.max-position-pct 0.15, portfolio.risk-per-trade-pct 0.0125, portfolio.trim-above-pct 0.2, portfolio.trim-to-pct 0.15 | 0.53 | +45% | -19.5% | 0.69 | 1 |
+| risk.max-drawdown-pct 0.99 | 0.52 | +43% | -29.2% | 0.67 | 1 |
+| portfolio.target-positions 15, regime.off-liquidate True | 0.51 | +44% | -16.6% | 0.65 | 1 |
+| exits.signal-decay-rank 80 | 0.48 | +39% | -18.3% | 0.61 | 1 |
+| exits.max-hold-days 252, exits.min-hold-days 63, exits.signal-decay-rank 100, exits.stop-atr-multiple 10.0, exits.take-profit-r-multiple 0.0, portfolio.max-position-pct 0.06, portfolio.max-positions 30, portfolio.sizing notional, portfolio.target-positions 25, portfolio.vol-weighting False, signals.max-atr-pct 0.15, signals.momentum-lookback-days 252, signals.weights {'momentum': 1.0, 'short': 0.0, 'low_vol': 0.0} | 0.48 | +52% | -31.4% | 0.61 | 1 |
+| signals.weights {'momentum': 0.6, 'short': 0.1, 'low_vol': 0.3} | 0.37 | +17% | -15.5% | 0.45 | 1 |
+| signals.weights {'momentum': 0.6, 'short': 0.15, 'low_vol': 0.25} | 0.27 | +11% | -19.3% | 0.29 | 1 |
 <!-- trials:end -->
 
 How to read it: **nothing clears 0.95.** v2.1 (second row) leads the configurations that run live, at 0.86 against

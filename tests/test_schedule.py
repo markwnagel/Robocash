@@ -11,7 +11,7 @@ SLOTS = {"desk": [(d, 13, 45) for d in range(5)], "report": [(d, 14, 0) for d in
 
 def test_loaded_jobs_and_the_wake_are_read_from_launchctl_and_pmset():
     listing = "PID\tStatus\tLabel\n-\t0\tcom.alpaca-desk.daily\n-\t0\tcom.alpaca-desk.weekly-audit\n"
-    assert S.parse_launchctl_list(listing) == {"desk": True, "report": False, "audit": True}
+    assert S.parse_launchctl_list(listing) == {"desk": True, "report": False, "audit": True, "stops": False}
     sched = ("Repeating power events:\n  wakepoweron at 1:40PM weekdays only\nScheduled power events:\n"
              " [0]  wake at 09/28/2026 11:25:13 by 'com.apple.alarm'\n")
     assert S.parse_pmset_sched(sched) == "wakepoweron at 1:40PM weekdays only"
