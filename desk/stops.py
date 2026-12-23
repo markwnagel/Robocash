@@ -100,7 +100,10 @@ def brief_lines(today: date, scheduled: bool) -> list:
     """What the morning check did, for the desk brief. Silent when the job is not installed."""
     d = load(today)
     if d:
-        return [f"{MORNING}: {n}" for n in d.get("notes") or []]
+        # A clean morning is said too: silence read the same as a check that never ran (review 2026-12-22).
+        runs = int(d.get("runs") or 0)
+        return [f"{MORNING}: {n}" for n in d.get("notes") or []] or [
+            f"{MORNING}: {runs} run{'s' if runs != 1 else ''}, {d.get('checked', 0)} holding(s), every stop in place"]
     if not scheduled:
         return []
     return [f"{MORNING} did not run today (the Mac was probably asleep); this run checks the stops"]

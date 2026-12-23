@@ -585,6 +585,16 @@ def fallback_report(payload: dict, reason: str, scheduled: bool = False) -> str:
         j = payload["jobs"].get(job, {})
         lines.append(f"- **{job}**: {len(r.get('matched', []))} of {len(r.get('matched', [])) + len(r.get('missed', []))} "
                      f"scheduled runs seen; statuses {j.get('status', {})}; orphaned {len(j.get('orphaned', []))}")
+    for job, j in payload["jobs"].items():
+        # Jobs without a slot check (the morning stop check, the audit) were left out, so the report never showed
+        # the stop check at all (review 2026-12-22).
+        if job in payload["runs"] or job == "monitor":
+            continue
+        last = (j.get("runs") or [{}])[-1]
+        extra = (f"; latest checked {last.get('checked', 0)}, restored {last.get('restored', 0)}, "
+                 f"unprotected {last.get('unprotected', 0)}" if job == "stops" and "checked" in last else "")
+        lines.append(f"- **{job}**: {j.get('ended', 0)} run(s); statuses {j.get('status', {})}; "
+                     f"orphaned {len(j.get('orphaned', []))}{extra}")
     lines += ["", "## Agents (LLM roles)", "| Role | Calls | Error rate | p95 latency (s) | Cost | Coverage |",
               "|---|---|---|---|---|---|"]
     for role, s in payload["signals"].items():
