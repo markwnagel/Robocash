@@ -18,7 +18,11 @@ import pandas as pd
 log = logging.getLogger("desk.report")
 
 # Everything that decides a trade or writes what the owner reads, plus the monitor's instructions.
-TRACKED_CODE = ["run_daily.py", "backtest.py", "audit.py", "report_daily.py", "monitor.py", "agent-monitor-prompt.md"]
+TRACKED_CODE = ["run_daily.py", "backtest.py", "audit.py", "report_daily.py", "monitor.py", "check_stops.py",
+                "agent-monitor-prompt.md"]
+# The job scripts and plists too: the 2026-12-21 email listed PR #75's edits but not the new job (check_stops.py,
+# launchd/teamrobo-stops), and the desk job's own checkout sync is in launchd/teamrobo-desk.
+TRACKED_GLOBS = ("desk/*.py", "launchd/*")
 
 
 def _asof(s: pd.Series, when) -> float | None:
@@ -131,8 +135,10 @@ def fingerprint(root: Path) -> dict:
         p = root / rel
         if p.exists():
             code[rel] = hashlib.sha1(p.read_bytes()).hexdigest()[:12]
-    for p in sorted((root / "desk").glob("*.py")):
-        code[f"desk/{p.name}"] = hashlib.sha1(p.read_bytes()).hexdigest()[:12]
+    for pattern in TRACKED_GLOBS:
+        for p in sorted(root.glob(pattern)):
+            if p.is_file():
+                code[p.relative_to(root).as_posix()] = hashlib.sha1(p.read_bytes()).hexdigest()[:12]
     return {"config": cfg, "code": code}
 
 

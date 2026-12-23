@@ -239,6 +239,7 @@ def split_pairs(pairs: list, capital: float) -> dict:
             ratio = px_diff = None
             live_s, bt_s = f"${lv['pnl']:+.0f}", f"${b['pnl']:+.0f}"
         rows.append({"symbol": p["symbol"], "diff_pts": round(100 * diff / capital, 2), "size_ratio": ratio,
+                     "live_usd": round(l_usd), "backtest_usd": round(b_usd),
                      "entry_px_diff_pct": px_diff,
                      "live": f"{lv['day']} {live_s} {lv['exit']} {lv['exit_date']}".strip(),
                      "backtest": f"{b['day']} {bt_s} {b['exit']} {b['exit_date']}".strip()})
@@ -401,6 +402,7 @@ def run(cfg: dict, data=None, start: date | None = None, end: date | None = None
             "backtest_return": round(bt_last / float(bt_eq.iloc[0]) - 1, 4), "spy_return": round(spy_ret, 4),
             "equity_gap_pts": round(100 * (live_last / capital - bt_last / float(bt_eq.iloc[0])), 2),
             "live_cash_share": round(float((eq["cash"] / eq["equity"]).mean()), 3),
+            "live_cash_now": round(float(eq["cash"].iloc[-1] / eq["equity"].iloc[-1]), 3),
             "backtest_cash_share": round(float((curve["cash"] / curve["equity"]).mean()), 3),
             "entries": ent, "backtest_trades_closed": int(len(trades)), "backtest_entries": len(log),
             "since_release": since, "attribution_pts": attr, "live_rules_not_replayed": live_rules_not_replayed(cfg)}
@@ -420,7 +422,7 @@ def alarms(res: dict, cfg: dict, today: date) -> list:
     return [{"key": f"parity-gap-{today:%Y-%m-%d}", "severity": "SEV2",
              "title": f"Live is {gap:+.1f} pts from the backtest {span}",
              "detail": f"full window {res['window']}: live {res['live_return']:+.1%}, backtest {res['backtest_return']:+.1%}, "
-                       f"SPY {res['spy_return']:+.1%}; cash live {res['live_cash_share']:.0%} vs backtest "
+                       f"SPY {res['spy_return']:+.1%}; average cash live {res['live_cash_share']:.0%} vs backtest "
                        f"{res['backtest_cash_share']:.0%}; entry overlap {res['entries']['overlap']}. "
                        f"The days that differ are in the report's Parity section."}]
 
@@ -438,7 +440,8 @@ def markdown(res: dict) -> list:
                 f"SPY {res['since_release']['spy_return']:+.1%}"] if res.get("since_release") else []),
              *(["- the replay has opened no positions yet (window too short): the gap carries no information"]
                if not res.get("backtest_entries") else []),
-             f"- cash: live {res['live_cash_share']:.0%}, backtest {res['backtest_cash_share']:.0%}",
+             f"- cash, average over the window: live {res['live_cash_share']:.0%}, backtest {res['backtest_cash_share']:.0%}"
+             + (f" (live today {res['live_cash_now']:.0%})" if res.get("live_cash_now") is not None else ""),
              f"- entries: {e['both']} in both, {e['backtest_only']} backtest only, {e['live_only']} live only "
              f"(overlap {e['overlap']}; a name staged by both within {e.get('match_tolerance_days', 5)} trading days "
              f"counts as a match)"]
@@ -467,8 +470,15 @@ def markdown(res: dict) -> list:
             if worst:
                 lines.append(f"  - the {len(worst)} of {a['matched_pairs']} pairs that differ most:")
             for r in worst:
-                size = (f"; size {r['size_ratio']:.0%}, entry price {r['entry_px_diff_pct']:+.1f}%"
-                        if r.get("size_ratio") is not None else "; size not recorded")
+                ratio = r.get("size_ratio")
+                if ratio is None:
+                    size = "; size not recorded"
+                elif (ratio > 3 or ratio < 1 / 3) and r.get("live_usd") is not None:
+                    # One side was a cash-limited sliver: "size 3292%" (LTH) read as a bug.
+                    size = (f"; size ${r['live_usd']:,} live vs ${r['backtest_usd']:,} backtest (one side was "
+                            f"cash-limited), entry price {r['entry_px_diff_pct']:+.1f}%")
+                else:
+                    size = f"; size {ratio:.0%}, entry price {r['entry_px_diff_pct']:+.1f}%"
                 lines.append(f"    - {r['symbol']} {r['diff_pts']:+.1f}: live {r['live']} vs backtest {r['backtest']}{size}")
     if e.get("backtest_only_gated_live"):
         lines.append(f"  - {e['backtest_only_gated_live']} of the {e['backtest_only']} backtest-only names were kept out "

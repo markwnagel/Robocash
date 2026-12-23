@@ -50,7 +50,7 @@ def main() -> None:
         return
     for sym in res["rejected"]:
         telemetry.order_event("stop_rejected", sym, restored=sym in res["restored"])
-    new = stops.save(today, res)
+    new = stops.save(today, res)             # saved on clean runs too: the desk brief reports the morning either way
     if new:
         bad = res["unprotected"] or res["unverified"]
         telemetry.note(email=send_email("TeamRobo ALERT: " + ("a holding may have no stop" if bad else "missing stop re-placed"),

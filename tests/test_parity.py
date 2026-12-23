@@ -37,7 +37,7 @@ def test_a_large_gap_raises_sev2_and_the_report_shows_it():
     assert a[0]["severity"] == "SEV2" and "-6.1 pts" in a[0]["title"]
     assert parity.alarms(dict(res, equity_gap_pts=-3.9), {}, date(2026, 10, 19)) == []
     md = "\n".join(parity.markdown(res))
-    assert "gap -6.1 pts" in md and "cash: live 50%, backtest 22%" in md and "x DELL" in md
+    assert "gap -6.1 pts" in md and "cash, average over the window: live 50%, backtest 22%" in md and "x DELL" in md
     assert "unavailable" in "\n".join(parity.markdown({"error": "boom"}))
 
 

@@ -184,3 +184,53 @@ def test_the_audit_does_not_put_forward_a_variant_already_studied(live_cfg, tmp_
     monkeypatch.setattr(audit, "ROOT", tmp_path)
     text = audit.trials_section(live_cfg)
     assert "already studied 2026-12-08 (band)" in text and "candidate" not in text
+
+
+def test_a_clean_morning_is_reported_not_silent(tmp_path, monkeypatch):
+    monkeypatch.setattr(stops, "CHECK_FILE", tmp_path / "c.json")
+    stops.save(TODAY, _check(FakeBroker(stop=object())))
+    stops.save(TODAY, _check(FakeBroker(stop=object())))
+    assert stops.brief_lines(TODAY, True) == ["morning stop check: 2 runs, 1 holding(s), every stop in place"]
+
+
+def test_the_health_report_lists_jobs_without_a_slot_check():
+    payload = {"run": {"window_start": "a", "window_end": "b"}, "runs": {"desk": {"matched": [1], "missed": []}},
+               "jobs": {"desk": {"status": {"ok": 1}}, "monitor": {"ended": 1},
+                        "stops": {"ended": 4, "status": {"ok": 4}, "orphaned": [],
+                                  "runs": [{"checked": 10, "restored": 0, "unprotected": 0}]}},
+               "signals": {}, "coverage": {}, "hard_alarms": []}
+    text = M.fallback_report(payload, "", scheduled=True)
+    assert "- **stops**: 4 run(s); statuses {'ok': 4}; orphaned 0; latest checked 10, restored 0, unprotected 0" in text
+    assert "**monitor**" not in text
+
+
+def test_new_job_scripts_show_in_the_change_list(tmp_path):
+    from desk.report import diff_fingerprint, fingerprint
+    (tmp_path / "config.yaml").write_text("a: 1\n")
+    (tmp_path / "launchd").mkdir()
+    before = fingerprint(tmp_path)
+    (tmp_path / "check_stops.py").write_text("x")
+    (tmp_path / "launchd" / "teamrobo-stops").write_text("y")
+    changes = " ".join(diff_fingerprint(before, fingerprint(tmp_path)))
+    assert "check_stops.py" in changes and "launchd/teamrobo-stops" in changes
+
+
+class _Zeros(dict):
+    """Attribution fields this test does not exercise read as nothing."""
+    def __missing__(self, key):
+        return 0
+
+
+def test_a_sliver_on_one_side_is_shown_in_dollars():
+    from desk import parity
+    pair = lambda lq, bu: {"symbol": "LTH", "live": {"px": 47.84, "qty": lq, "pnl": -220.0, "day": "d", "exit": "", "exit_date": ""},  # noqa: E731
+                           "bt": {"usd": bu, "px": 45.8, "pnl": -1.0, "day": "d", "exit": "", "exit_date": ""}}
+    res = {"window": "w", "live_return": 0, "backtest_return": 0, "equity_gap_pts": 0, "spy_return": 0,
+           "live_cash_share": 0.17, "backtest_cash_share": 0.27, "live_cash_now": 0.43, "backtest_entries": 1,
+           "entries": _Zeros({"both": 1, "backtest_only": 0, "live_only": 0, "overlap": 1}),
+           "attribution_pts": _Zeros({"matched_difference": -0.2, "matched_live": 0, "matched_backtest": 0, "backtest_only_gated": 0,
+                               "backtest_only_other": 0, "live_only": 0, "residual": 0,
+                               "matched_pairs": 1, "matched_size": 0, "matched_return": 0,
+                               "matched_worst": parity.split_pairs([pair(126, 183.0)], 100000)["matched_worst"]})}
+    md = "\n".join(parity.markdown(res))
+    assert "size $6,028 live vs $183 backtest" in md and "3292%" not in md and "(live today 43%)" in md
