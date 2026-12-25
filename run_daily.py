@@ -556,6 +556,11 @@ def decide(args, cfg, today, st, acct, live, decision, broker, trading, data, ke
                 {"symbol": s, **{k: p.get(k) for k in ("entry_date", "entry_price", "qty", "stop", "target", "last_price", "adds")},
                  "thesis_at_entry": p.get("thesis"),
                  "size_note": size_note(p.get("thesis")),
+                 # The weight and the cap flag are computed here: left to work them out from qty and last_price, the
+                 # brief said "none above the 7% cap" with SN, DGX and CPAY over it (review 2026-12-24).
+                 "weight": round(holding_weight(live.get(s) or {}, equity), 4),
+                 "over_entry_cap": over_entry_cap(holding_weight(live.get(s) or {}, equity),
+                                                  float(day_pcfg["max_position_pct"])),
                  "days_held": (today - date.fromisoformat(p["entry_date"])).days,
                  "exit_planned": exits.get(s),
                  "facts": compact(facts[s]) if s in facts else None}
@@ -818,6 +823,17 @@ def execute(args, cfg, today, st, broker, acct, exits, entries, adds, notes, ses
             save_state(st)
 
 
+def holding_weight(p: dict, equity: float) -> float:
+    """A broker position's share of equity, at its market value."""
+    return float(p.get("market_value") or 0) / equity if equity else 0.0
+
+
+def over_entry_cap(weight: float, cap: float) -> bool:
+    """Above the entry cap by more than rounding (2% of the cap): the line plan_trims notes drift at, and the flag the
+    analyst is given, so the brief and the notes agree about which holdings are over it."""
+    return weight > cap * 1.02
+
+
 def plan_trims(live: dict, equity: float, pcfg: dict, notes: list, positions: dict | None = None) -> dict:
     """{sym: {"sell", "keep", "weight"}} for holdings at or above trim_above_pct of equity, sized back to
     trim_to_pct. Between the entry cap and the trim line: a note the first run a holding crosses the cap, not
@@ -830,8 +846,8 @@ def plan_trims(live: dict, equity: float, pcfg: dict, notes: list, positions: di
     trims = {}
     for sym, p in sorted(live.items()):
         px = float(p.get("current_price") or 0)
-        weight = float(p["market_value"]) / equity if equity else 0
-        if px <= 0 or weight <= cap * 1.02:
+        weight = holding_weight(p, equity)
+        if px <= 0 or not over_entry_cap(weight, cap):
             positions.get(sym, {}).pop("cap_drift_noted", None)
             continue
         held = int(float(p["qty"]))
