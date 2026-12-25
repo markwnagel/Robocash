@@ -212,8 +212,10 @@ symbols, impossible values), list that in data_concerns too. data_concerns lists
 rather than writing that no text addressed you or that the data looks fine.
 
 Then write a plain-English brief of at most 150 words for the account owner: portfolio vs. limits, regime, drawdown from the high-water
-mark, positions exiting within 7 days, and anything you vetoed and why. State the position count as limits.positions_held (do not
-count the holdings list yourself; on 2026-11-20 a brief said seventeen of eighteen). For the regime, use the desk data's regime.label word for word;
+mark, positions exiting within 7 days, and anything you vetoed and why. For the position count use the number in limits.positions_held (do not
+count the holdings list yourself; on 2026-11-20 a brief said seventeen of eighteen). For holdings above the entry cap use each
+holding's over_entry_cap flag and weight (share of equity); do not work weights out yourself. Write numbers and plain words, never
+a field name: "10 positions", not "limits.positions_held is 10". For the regime, use the desk data's regime.label word for word;
 a drawdown or a down day is not a change of regime.
 
 You recommend; the desk's code executes. Never write that a trade happened ("trimmed", "sold", "cut", "bought", "exited") - your
@@ -409,6 +411,9 @@ def review(payload: dict, cfg: dict) -> dict | None:
         return None
     out.setdefault("brief", "")
     out.setdefault("data_concerns", [])
+    out["brief"], field_names = strip_field_names(out["brief"])
+    if field_names:
+        log.warning("analyst brief named %d desk-data field(s); replaced with plain words", field_names)
     out["brief_unusable"] = brief_unusable(out["brief"])
     if out["brief_unusable"]:
         log.warning("analyst brief unusable: %r", str(out["brief"])[:80])
@@ -428,7 +433,7 @@ def review(payload: dict, cfg: dict) -> dict | None:
                            brief_over_limit=len(out["brief"].split()) > 150,
                            brief_regime_mismatch=bool(out["regime_mismatch"]),
                            brief_no_trade_mismatch=bool(out["no_trade_mismatch"]),
-                           brief_unusable=out["brief_unusable"])
+                           brief_unusable=out["brief_unusable"], brief_field_names=field_names)
     return out
 
 
@@ -439,6 +444,18 @@ def brief_unusable(brief: str) -> bool:
     drawdown, so it is never a handful of words."""
     text = str(brief or "").strip()
     return len(text.split()) < 15 or "placeholder" in text.lower()
+
+
+FIELD_PATH = re.compile(r"\b(?:limits|regime|account|rules|holdings|candidates|facts)\.([a-z][a-z_]*)\b")
+
+
+def strip_field_names(brief: str) -> tuple[str, int]:
+    """The brief with desk-data field paths replaced by plain words, and how many there were. The prompt said "state
+    the position count as limits.positions_held" and briefs printed "limits.positions_held is 10 of a maximum 25"
+    (2026-12-10, 2026-12-23): "limits.positions_held" becomes "positions held". Only paths under the payload's own
+    top-level keys, in lower case, so a ticker like BRK.B or a decimal is never touched."""
+    text = str(brief or "")
+    return FIELD_PATH.sub(lambda m: m.group(1).replace("_", " "), text), len(FIELD_PATH.findall(text))
 
 
 def brief_regime_mismatch(brief: str, label: str | None) -> str | None:

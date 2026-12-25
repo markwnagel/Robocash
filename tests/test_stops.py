@@ -234,3 +234,13 @@ def test_a_sliver_on_one_side_is_shown_in_dollars():
                                "matched_worst": parity.split_pairs([pair(126, 183.0)], 100000)["matched_worst"]})}
     md = "\n".join(parity.markdown(res))
     assert "size $6,028 live vs $183 backtest" in md and "3292%" not in md and "(live today 43%)" in md
+
+
+def test_a_skipped_last_run_keeps_the_stop_counts():
+    """2026-12-24: the 10:40 slot found the half-day session closed, and the report dropped the counts."""
+    payload = {"run": {"window_start": "a", "window_end": "b"}, "runs": {},
+               "jobs": {"stops": {"ended": 4, "status": {"ok": 3, "skipped": 1}, "orphaned": [],
+                                  "runs": [{"checked": 10, "restored": 1, "unprotected": 0}, {"status": "skipped"}]}},
+               "signals": {}, "coverage": {}, "hard_alarms": []}
+    text = M.fallback_report(payload, "", scheduled=True)
+    assert "latest checked 10, restored 1, unprotected 0" in text

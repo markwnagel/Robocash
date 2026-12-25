@@ -377,3 +377,30 @@ def test_a_search_with_no_web_citation_is_recorded_by_name(monkeypatch):
     case["evidence"] += "; web: reuters.com, 2026-10-29"
     analyst.red_team(payload, {"analyst": {"model": "m", "red_team_max_web_searches": 2}})
     assert events[-1]["web_citations"] == 1 and events[-1]["web_searched_uncited"] is False
+
+
+def test_field_names_in_the_brief_become_plain_words(monkeypatch):
+    """2026-12-23: "limits.positions_held is 10 of a maximum 25" - the prompt's field name, printed in the brief."""
+    from desk import analyst
+    text, n = analyst.strip_field_names("Portfolio: limits.positions_held is 10 of a maximum 25; regime.label is risk-on.")
+    assert n == 2 and text == "Portfolio: positions held is 10 of a maximum 25; label is risk-on."
+    # Tickers, decimals and ordinary prose are left alone.
+    assert analyst.strip_field_names("BRK.B rose 1.5%. The limits. Holdings.") == ("BRK.B rose 1.5%. The limits. Holdings.", 0)
+    events = []
+    monkeypatch.setattr(analyst.telemetry, "agent_output", lambda *a, **k: events.append(k))
+    monkeypatch.setattr(analyst, "_call_json", lambda *a, **k: {
+        "data_concerns": [], "verdicts": [],
+        "brief": "Ten positions; limits.positions_held is 10 of 25, regime risk-on, drawdown 3.8%, nothing exits this week."})
+    out = analyst.review({"candidates": []}, {"analyst": {"model": "m", "max_web_searches": 0}})
+    assert "limits." not in out["brief"] and events[-1]["brief_field_names"] == 1
+
+
+def test_holdings_over_the_entry_cap_match_the_drift_note():
+    """2026-12-24: the brief said "none above the 7% cap" with SN 7.7%, DGX 7.4% and CPAY 7.2%. The analyst now gets
+    each holding's weight and flag, on the same line plan_trims notes drift at."""
+    import run_daily
+    live = {"SN": {"market_value": 7700.0}, "XYZ": {"market_value": 7100.0}}
+    assert run_daily.holding_weight(live["SN"], 100000) == 0.077
+    assert run_daily.over_entry_cap(0.077, 0.07) and run_daily.over_entry_cap(0.072, 0.07)
+    assert not run_daily.over_entry_cap(0.071, 0.07)
+    assert run_daily.holding_weight({}, 100000) == 0 and run_daily.holding_weight(live["SN"], 0) == 0

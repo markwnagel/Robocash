@@ -147,7 +147,7 @@ def role_signals(events: list) -> dict:
             # was missing the same way until 2026-10-20.
             "contract": {k: sum(x.get(k) or 0 for x in o)
                          for k in ("brief_over_limit", "brief_regime_mismatch", "brief_no_trade_mismatch", "brief_unusable",
-                                   "severity_out_of_range", "fell_back", "trimmed_for_length",
+                                   "brief_field_names", "severity_out_of_range", "fell_back", "trimmed_for_length",
                                    "high_severity", "crowded_unsupported", "web_only_capped", "web_undated_capped", "web_citations",
                                    "web_citations_dated", "web_searched_uncited", "flagged", "empty_reply")
                          if any(k in x for x in o)},
@@ -590,7 +590,9 @@ def fallback_report(payload: dict, reason: str, scheduled: bool = False) -> str:
         # the stop check at all (review 2026-12-22).
         if job in payload["runs"] or job == "monitor":
             continue
-        last = (j.get("runs") or [{}])[-1]
+        # The latest run that checked stops: a skipped run (session closed, as at the 10:40 slot on a half day) carries
+        # no counts, and taking it dropped them from the report (2026-12-24).
+        last = next((r for r in reversed(j.get("runs") or []) if "checked" in r), {})
         extra = (f"; latest checked {last.get('checked', 0)}, restored {last.get('restored', 0)}, "
                  f"unprotected {last.get('unprotected', 0)}" if job == "stops" and "checked" in last else "")
         lines.append(f"- **{job}**: {j.get('ended', 0)} run(s); statuses {j.get('status', {})}; "
